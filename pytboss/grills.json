@@ -979,6 +979,9 @@
       "celsius_temp_increment": null,
       "control_board": "LBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -988,6 +991,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "LG0800BL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500/505/510/515/520/525/530/535/540/545/550/555/560/565/570/575/580/585/590/595/600"
     },
     "LG1000BL": {
@@ -995,6 +1000,9 @@
       "celsius_temp_increment": null,
       "control_board": "LBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1004,6 +1012,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "LG1000BL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500/505/510/515/520/525/530/535/540/545/550/555/560/565/570/575/580/585/590/595/600"
     },
     "LG1200BL": {
@@ -1011,6 +1021,9 @@
       "celsius_temp_increment": null,
       "control_board": "LBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1020,6 +1033,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "LG1200BL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500/505/510/515/520/525/530/535/540/545/550/555/560/565/570/575/580/585/590/595/600"
     },
     "LG1200FL": {
@@ -1027,6 +1042,9 @@
       "celsius_temp_increment": null,
       "control_board": "LFS",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1036,6 +1054,8 @@
       "meat_probes": 4,
       "min_temp": "180",
       "name": "LG1200FL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500/505/510/515/520/525/530/535/540/545/550/555/560/565/570/575/580/585/590/595/600"
     },
     "LG1200FP": {
@@ -1043,6 +1063,9 @@
       "celsius_temp_increment": null,
       "control_board": "LFS",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1052,6 +1075,8 @@
       "meat_probes": 4,
       "min_temp": "180",
       "name": "LG1200FP",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500/505/510/515/520/525/530/535/540/545/550/555/560/565/570/575/580/585/590/595/600"
     },
     "LG300BL": {
@@ -1059,6 +1084,9 @@
       "celsius_temp_increment": null,
       "control_board": "LBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1068,6 +1096,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "LG300BL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "LG800FL": {
@@ -1075,6 +1105,9 @@
       "celsius_temp_increment": null,
       "control_board": "LFS",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1084,6 +1117,8 @@
       "meat_probes": 4,
       "min_temp": "180",
       "name": "LG800FL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500/505/510/515/520/525/530/535/540/545/550/555/560/565/570/575/580/585/590/595/600"
     },
     "LG800FP": {
@@ -1091,6 +1126,9 @@
       "celsius_temp_increment": null,
       "control_board": "LFS",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1100,6 +1138,8 @@
       "meat_probes": 4,
       "min_temp": "180",
       "name": "LG800FP",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500/505/510/515/520/525/530/535/540/545/550/555/560/565/570/575/580/585/590/595/600"
     },
     "LGV4BL": {
@@ -1107,6 +1147,9 @@
       "celsius_temp_increment": null,
       "control_board": "LBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1116,6 +1159,8 @@
       "meat_probes": 2,
       "min_temp": "130",
       "name": "LGV4BL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "Lexington Wi-Fi Upgrade": {
@@ -1123,6 +1168,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1132,6 +1180,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "Lexington Wi-Fi Upgrade",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB0500SP": {
@@ -1139,6 +1189,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1148,6 +1201,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB0500SP",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB0820SP/SPW": {
@@ -1155,6 +1210,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1164,6 +1222,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB0820SP/SPW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000D3": {
@@ -1171,6 +1231,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1180,6 +1243,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000D3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000NC1": {
@@ -1187,6 +1252,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1196,6 +1264,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000NC1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000NXW": {
@@ -1203,6 +1273,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1212,6 +1285,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000NXW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1000PL": {
@@ -1219,6 +1294,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBG",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1228,6 +1306,8 @@
       "meat_probes": 2,
       "min_temp": "Smoke",
       "name": "PB1000PL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/275/300/325/350/375/400/425/450/500"
     },
     "PB1000R1": {
@@ -1235,6 +1315,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -1244,6 +1327,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB1000R1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000R2": {
@@ -1251,6 +1336,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -1260,6 +1348,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB1000R2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000S1": {
@@ -1267,6 +1357,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -1276,6 +1369,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB1000S1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000SC1": {
@@ -1283,6 +1378,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -1292,6 +1390,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB1000SC1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000SC2": {
@@ -1299,6 +1399,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1308,6 +1411,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000SC2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000SP": {
@@ -1315,6 +1420,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1324,6 +1432,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000SP",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000T1": {
@@ -1331,6 +1441,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -1340,6 +1453,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB1000T1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000T2": {
@@ -1347,6 +1462,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -1356,6 +1474,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB1000T2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000T3": {
@@ -1363,6 +1483,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1372,6 +1495,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000T3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000T4": {
@@ -1379,6 +1504,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1388,6 +1516,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000T4",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000XL/PB1000SC3": {
@@ -1395,6 +1525,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1404,6 +1537,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000XL/PB1000SC3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1000XLW1 (Austin XL)": {
@@ -1411,6 +1546,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1420,6 +1558,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1000XLW1 (Austin XL)",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1020CS2": {
@@ -1427,6 +1567,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1436,6 +1579,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1020CS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1020DX": {
@@ -1443,6 +1588,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL3",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1452,6 +1600,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1020DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1020NXW": {
@@ -1459,6 +1609,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1468,6 +1621,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1020NXW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1100HTC": {
@@ -1475,6 +1630,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBE",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1484,6 +1642,8 @@
       "meat_probes": 2,
       "min_temp": "150",
       "name": "PB1100HTC",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1100PS1": {
@@ -1491,6 +1651,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1500,6 +1663,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1100PS1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1100PSC1": {
@@ -1507,6 +1672,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1516,6 +1684,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1100PSC1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1100PSC2": {
@@ -1523,6 +1693,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 1,
@@ -1532,6 +1705,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1100PSC2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1100PSC3": {
@@ -1539,6 +1714,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1548,6 +1726,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1100PSC3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1100SP/SPW": {
@@ -1555,6 +1735,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1564,6 +1747,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1100SP/SPW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1100SPW2": {
@@ -1571,6 +1756,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1580,6 +1768,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1100SPW2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1150 PS3": {
@@ -1587,6 +1777,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1596,6 +1789,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1150 PS3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1150DX": {
@@ -1603,6 +1798,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL3",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1612,6 +1810,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1150DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1150DX (PBL2)": {
@@ -1619,6 +1819,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1628,6 +1831,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1150DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1150G/GW": {
@@ -1635,6 +1840,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1644,6 +1852,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1150G/GW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1150PS2": {
@@ -1651,6 +1861,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 1,
@@ -1660,6 +1873,8 @@
       "meat_probes": 4,
       "min_temp": "180",
       "name": "PB1150PS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/190/200/210/220/230/240/250/260/270/280/290/300/325/350/375/400/450/500"
     },
     "PB1150PS3": {
@@ -1667,6 +1882,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1676,6 +1894,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1150PS3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1230": {
@@ -1683,6 +1903,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1692,6 +1915,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1230",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1230CS1": {
@@ -1699,6 +1924,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1708,6 +1936,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1230CS1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1230G/GW": {
@@ -1715,6 +1945,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1724,6 +1957,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1230G/GW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1230SP/SPW": {
@@ -1731,6 +1966,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1740,6 +1978,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1230SP/SPW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB1250 CS2": {
@@ -1747,6 +1987,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1756,6 +1999,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1250 CS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1250 NX": {
@@ -1763,6 +2008,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1772,6 +2020,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1250 NX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1250 PL": {
@@ -1779,6 +2029,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1788,6 +2041,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1250 PL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1250CS": {
@@ -1795,6 +2050,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1804,6 +2062,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1250CS",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1250CS2": {
@@ -1811,6 +2071,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1820,6 +2083,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1250CS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1250NX": {
@@ -1827,6 +2092,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1836,6 +2104,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1250NX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1250PL": {
@@ -1843,6 +2113,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1852,6 +2125,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1250PL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1285KC": {
@@ -1859,6 +2134,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBG",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1868,6 +2146,8 @@
       "meat_probes": 2,
       "min_temp": "Smoke",
       "name": "PB1285KC",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/275/300/325/350/375/400/425/450/500"
     },
     "PB1285PC": {
@@ -1875,6 +2155,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBG",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1884,6 +2167,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1285PC",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/275/300/325/350/375/400/425/450/500"
     },
     "PB1300 M": {
@@ -1891,6 +2176,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1900,6 +2188,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1300 M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1300 PS4": {
@@ -1907,6 +2197,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1916,6 +2209,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1300 PS4",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1300M": {
@@ -1923,6 +2218,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1932,6 +2230,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1300M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1300PS4": {
@@ -1939,6 +2239,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1948,6 +2251,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1300PS4",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1450CS": {
@@ -1955,6 +2260,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1964,6 +2272,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1450CS",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1500NXW": {
@@ -1971,6 +2281,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1980,6 +2293,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1500NXW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1500NXW (PBM)": {
@@ -1987,6 +2302,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -1996,6 +2314,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1500NXW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600 CS": {
@@ -2003,6 +2323,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2012,6 +2335,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600 CS",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600 CS2": {
@@ -2019,6 +2344,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2028,6 +2356,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600 CS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600 M": {
@@ -2035,6 +2365,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2044,6 +2377,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600 M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600 PSE": {
@@ -2051,6 +2386,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBD",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2060,6 +2398,8 @@
       "meat_probes": 2,
       "min_temp": "150",
       "name": "PB1600 PSE",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600AMB": {
@@ -2067,6 +2407,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2076,6 +2419,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600AMB",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600CS": {
@@ -2083,6 +2428,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2092,6 +2440,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600CS",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600CS2": {
@@ -2099,6 +2449,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2108,6 +2461,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600CS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600CST": {
@@ -2115,6 +2470,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBE",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2124,6 +2482,8 @@
       "meat_probes": 2,
       "min_temp": "150",
       "name": "PB1600CST",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600M": {
@@ -2131,6 +2491,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2140,6 +2503,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600PS1": {
@@ -2147,6 +2512,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 1,
@@ -2156,6 +2524,8 @@
       "meat_probes": 4,
       "min_temp": "180",
       "name": "PB1600PS1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/190/200/210/220/230/240/250/260/270/280/290/300/325/350/375/400/450/500"
     },
     "PB1600PS2": {
@@ -2163,6 +2533,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBP",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 1,
@@ -2172,6 +2545,8 @@
       "meat_probes": 4,
       "min_temp": "150",
       "name": "PB1600PS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600PS2 (PBL)": {
@@ -2179,6 +2554,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 1,
@@ -2188,6 +2566,8 @@
       "meat_probes": 4,
       "min_temp": "150",
       "name": "PB1600PS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600PS3": {
@@ -2195,6 +2575,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2204,6 +2587,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600PS3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600PS3_": {
@@ -2211,6 +2596,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2220,6 +2608,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600PS3_",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600PS4": {
@@ -2227,6 +2617,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBT",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2236,6 +2629,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600PS4",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600PSE": {
@@ -2243,6 +2638,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBB",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2252,6 +2650,8 @@
       "meat_probes": 2,
       "min_temp": "150",
       "name": "PB1600PSE",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600SPW": {
@@ -2259,6 +2659,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2268,6 +2671,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600SPW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB1600SPW2": {
@@ -2275,6 +2680,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2284,6 +2692,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1600SPW2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB2180LK": {
@@ -2291,6 +2701,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBG",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2300,6 +2713,8 @@
       "meat_probes": 4,
       "min_temp": "Smoke",
       "name": "PB2180LK",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "160/180/200/225/250/275/300/325/350/375/400/425/450/500"
     },
     "PB340": {
@@ -2307,6 +2722,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2316,6 +2734,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB340",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB340TGW1 (Tailgator)": {
@@ -2323,6 +2743,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2332,6 +2755,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB340TGW1 (Tailgator)",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB440D": {
@@ -2339,6 +2764,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2348,6 +2776,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB440D",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB440D2": {
@@ -2355,6 +2785,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2364,6 +2797,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB440D2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB440D3/PB456D": {
@@ -2371,6 +2806,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2380,6 +2818,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB440D3/PB456D",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB440TG1": {
@@ -2387,6 +2827,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2396,6 +2839,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB440TG1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB440TGNC1": {
@@ -2403,6 +2848,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2412,6 +2860,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB440TGNC1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB440TGR1": {
@@ -2419,6 +2869,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2428,6 +2881,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB440TGR1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB550G": {
@@ -2435,6 +2890,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2444,6 +2902,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB550G",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700D": {
@@ -2451,6 +2911,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2460,6 +2923,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700D",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700FB": {
@@ -2467,6 +2932,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2476,6 +2944,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700FB",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700FBM2": {
@@ -2483,6 +2953,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2492,6 +2965,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700FBM2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700FBW2 (Classic)": {
@@ -2499,6 +2974,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2508,6 +2986,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB700FBW2 (Classic)",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700NC1": {
@@ -2515,6 +2995,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2524,6 +3007,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB700NC1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700R1": {
@@ -2531,6 +3016,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2540,6 +3028,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700R1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700R2": {
@@ -2547,6 +3037,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2556,6 +3049,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700R2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700S": {
@@ -2563,6 +3058,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2572,6 +3070,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700S",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700S1": {
@@ -2579,6 +3079,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2588,6 +3091,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700S1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700S2": {
@@ -2595,6 +3100,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2604,6 +3112,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700S2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700SC": {
@@ -2611,6 +3121,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2620,6 +3133,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700SC",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB700T1": {
@@ -2627,6 +3142,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2636,6 +3154,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB700T1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820CS1": {
@@ -2643,6 +3163,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2652,6 +3175,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB820CS1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB820D": {
@@ -2659,6 +3184,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2668,6 +3196,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB820D",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820D2": {
@@ -2675,6 +3205,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2684,6 +3217,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB820D2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820D3": {
@@ -2691,6 +3226,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2700,6 +3238,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB820D3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820D4": {
@@ -2707,6 +3247,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2716,6 +3259,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB820D4",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820FB": {
@@ -2723,6 +3268,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2732,6 +3280,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB820FB",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820FBC": {
@@ -2739,6 +3289,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2748,6 +3301,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB820FBC",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820PS1": {
@@ -2755,6 +3310,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2764,6 +3322,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB820PS1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820S": {
@@ -2771,6 +3331,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2780,6 +3343,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB820S",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820SC": {
@@ -2787,6 +3352,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2796,6 +3364,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB820SC",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820T1": {
@@ -2803,6 +3373,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2812,6 +3385,8 @@
       "meat_probes": 3,
       "min_temp": "180",
       "name": "PB820T1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB820XL/PB820ME": {
@@ -2819,6 +3394,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2828,6 +3406,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB820XL/PB820ME",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB850AMB": {
@@ -2835,6 +3415,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2844,6 +3427,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850AMB",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850CS1": {
@@ -2851,6 +3436,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2860,6 +3448,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850CS1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850CS2": {
@@ -2867,6 +3457,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2876,6 +3469,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850CS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850CS2 (PBM)": {
@@ -2883,6 +3478,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2892,6 +3490,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850CS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850DX": {
@@ -2899,6 +3499,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL3",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 0,
@@ -2908,6 +3511,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850DX (PBL2)": {
@@ -2915,6 +3520,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2924,6 +3532,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850G/GW": {
@@ -2931,6 +3541,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2940,6 +3553,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850G/GW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
     "PB850M": {
@@ -2947,6 +3562,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2956,6 +3574,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850M (PBM)": {
@@ -2963,6 +3583,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBM",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -2972,6 +3595,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850PS2": {
@@ -2979,6 +3604,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 1,
@@ -2988,6 +3616,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850PS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/190/200/210/220/230/240/250/260/270/280/290/300/325/350/375/400/450/500"
     },
     "PB850SPW2": {
@@ -2995,6 +3625,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3004,6 +3637,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB850SPW2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PBV3 M": {
@@ -3011,6 +3646,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3020,6 +3658,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV3 M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV30DS": {
@@ -3027,6 +3667,9 @@
       "celsius_temp_increment": "40/45/50/55/60/65/70/75/80/85/90/95/100/105/110/115/120/125/130/135/140/145/150",
       "control_board": "PBVA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3036,6 +3679,8 @@
       "meat_probes": 2,
       "min_temp": "100",
       "name": "PBV30DS",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "100/105/110/115/120/125/130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300"
     },
     "PBV30DX": {
@@ -3043,6 +3688,9 @@
       "celsius_temp_increment": "40/45/50/55/60/65/70/75/80/85/90/95/100/105/110/115/120/125/130/135/140/145/150",
       "control_board": "PBVA",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3052,6 +3700,8 @@
       "meat_probes": 2,
       "min_temp": "100",
       "name": "PBV30DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "100/105/110/115/120/125/130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300"
     },
     "PBV3M": {
@@ -3059,6 +3709,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3068,6 +3721,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV3M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV3NX": {
@@ -3075,6 +3730,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3084,6 +3742,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV3NX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV3NX (PBV)": {
@@ -3091,6 +3751,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3100,6 +3763,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV3NX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV4DX": {
@@ -3107,6 +3772,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL3",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3116,6 +3784,8 @@
       "meat_probes": 2,
       "min_temp": "130",
       "name": "PBV4DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV4NXW": {
@@ -3123,6 +3793,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3132,6 +3805,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV4NXW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/160/170/180/190/200/210/220/230/240/250/260/270/280/290/300/310/320/330/340/350/360/370/380/390/400/410/420"
     },
     "PBV4PS2": {
@@ -3139,6 +3814,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBL",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 1,
       "has_recipe_functionality": 1,
@@ -3148,6 +3826,8 @@
       "meat_probes": 2,
       "min_temp": "130",
       "name": "PBV4PS2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/140/150/160/170/180/190/200/210/220/230/240/250/260/270/280/290/300/310/320/330/340/350/360/370/380/390/400/410/420"
     },
     "PBV5 P2": {
@@ -3155,6 +3835,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3164,6 +3847,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV5 P2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV5CS": {
@@ -3171,6 +3856,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3180,6 +3868,8 @@
       "meat_probes": 2,
       "min_temp": "150",
       "name": "PBV5CS",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV5P2": {
@@ -3187,6 +3877,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3196,6 +3889,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV5P2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV5PL": {
@@ -3203,6 +3898,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBG",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3212,6 +3910,8 @@
       "meat_probes": 2,
       "min_temp": "150",
       "name": "PBV5PL",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/160/170/180/190/200/210/220/230/240/250/260/270/280/290/300/310/320/330/340/350/360/370/380/390/400/410/420"
     },
     "PBV6 M": {
@@ -3219,6 +3919,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3228,6 +3931,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV6 M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV6 PSE": {
@@ -3235,6 +3940,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBD",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3244,6 +3952,8 @@
       "meat_probes": 2,
       "min_temp": "130",
       "name": "PBV6 PSE",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV6M": {
@@ -3251,6 +3961,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3260,6 +3973,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV6M",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV6PSE": {
@@ -3267,6 +3982,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBB",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3276,6 +3994,8 @@
       "meat_probes": 2,
       "min_temp": "130",
       "name": "PBV6PSE",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV7P2": {
@@ -3283,6 +4003,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBV2",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3292,6 +4015,8 @@
       "meat_probes": 3,
       "min_temp": "130",
       "name": "PBV7P2",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBV7PW1": {
@@ -3299,6 +4024,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBC",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3308,6 +4036,8 @@
       "meat_probes": 2,
       "min_temp": "150",
       "name": "PBV7PW1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
     "PBX - test 1": {
@@ -3315,6 +4045,9 @@
       "celsius_temp_increment": null,
       "control_board": "PBX1",
       "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
       "has_fc_functionality": 1,
       "has_mpc": 0,
       "has_recipe_functionality": 0,
@@ -3324,6 +4057,8 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PBX - test 1",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     }
   }
