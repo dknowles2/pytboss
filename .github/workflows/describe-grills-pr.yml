@@ -1,9 +1,10 @@
 name: Describe grills.json PR
 
-# Has Claude write a semantic diff -- what changed, for which models, and
-# whether pytboss cares -- into the description of a pull request that touches
-# grills.json. The refresh workflow calls this after opening its pull request;
-# dispatch it by hand to describe, or re-describe, any other one.
+# Replaces the description of a pull request that touches grills.json with a
+# semantic diff written by Claude: what changed, for which models, and whether
+# pytboss cares. The refresh workflow calls this after opening its pull request;
+# dispatch it by hand to describe another one. Whatever the description said
+# before is overwritten.
 #
 # This is deliberately not triggered by `pull_request`: the refresh pull
 # requests come from dknowles-bot's fork, so that event gets no secrets, and
@@ -117,9 +118,12 @@ jobs:
               temperature ranges, or changed commands or parsing routines. Leave
               this out entirely when there is nothing to call out.
 
-            Do not speculate about the vendor's intent, pad a small change, or
-            add a heading; one is added for you. Use GitHub markdown and stay
-            under 300 words.
+            Name every model or control board added or removed. Your text
+            becomes the entire description, so it has to stand on its own.
+
+            Do not speculate about the vendor's intent, pad a small change, add
+            a title, or say who wrote it. Use GitHub markdown and stay under
+            300 words, not counting lists of names.
           # No Bash, no writes, and reads are confined to the checkout.
           claude_args: |
             --model sonnet
@@ -145,32 +149,13 @@ jobs:
       pull-requests: write
 
     steps:
-      - name: Update the pull request description
+      - name: Replace the pull request description
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ inputs.pr_number }}
           RESULT: ${{ needs.analyze.outputs.result }}
         run: |
-          START='<!-- semantic-diff:start -->'
-          END='<!-- semantic-diff:end -->'
-
-          # Drop the section a previous run left, so re-running replaces it.
-          gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '.body // ""' | tr -d '\r' |
-            awk -v start="$START" -v end="$END" '
-              $0 == start { skip = 1 }
-              !skip { print }
-              $0 == end { skip = 0 }
-            ' >body.md
-
-          {
-            # Command substitution trims the trailing blank lines that would
-            # otherwise accumulate with each run.
-            printf '%s\n\n' "$(cat body.md)"
-            printf '%s\n## Semantic diff\n\n' "$START"
-            jq -r .markdown <<<"$RESULT"
-            printf '\n_Written by Claude from the field-level diff._\n%s\n' "$END"
-          } >new-body.md
-
-          gh api --method PATCH "repos/$GH_REPO/pulls/$PR_NUMBER" \
-            --field body=@new-body.md --silent
+          jq '{body: .markdown}' <<<"$RESULT" |
+            gh api --method PATCH "repos/$GH_REPO/pulls/$PR_NUMBER" \
+              --input - --silent
