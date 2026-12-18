@@ -132,6 +132,15 @@ jobs:
             --tools "Read,Grep,Glob"
             --json-schema '{"type":"object","properties":{"markdown":{"type":"string","minLength":1}},"required":["markdown"],"additionalProperties":false}'
 
+      # The action hides Claude's output, including the reason a run failed.
+      # Print only the final result message, which is where API errors land.
+      - name: Explain the failure
+        if: failure() && steps.claude.outcome == 'failure'
+        run: |
+          jq -r '.[] | select(.type == "result")
+            | "::error::Claude: \(.result // .errors // .subtype)"' \
+            "$RUNNER_TEMP/claude-execution-output.json"
+
   update-description:
     needs: analyze
     if: needs.analyze.outputs.result != ''
