@@ -7,7 +7,7 @@ from pytboss.transport import Transport, as_dict
 
 
 class FakeTransport(Transport):
-    """Minimal concrete Transport for exercising the base class directly."""
+    """A minimal Transport subclass to test the base class directly."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -40,10 +40,10 @@ async def test_on_command_response_unknown_id():
 
 
 async def test_response_without_result_resolves_the_command():
-    """Mongoose OS omits `result` when a handler returns nothing."""
+    """Mongoose OS does not send `result` when a handler returns nothing."""
     conn = FakeTransport()
     task = asyncio.create_task(conn.send_command("Sys.Reboot", {}, timeout=None))
-    await asyncio.sleep(0)  # let it register its future
+    await asyncio.sleep(0)  # Let it register its future.
 
     handled = await conn._on_command_response({"id": 1})
 
@@ -52,19 +52,19 @@ async def test_response_without_result_resolves_the_command():
 
 
 async def test_send_command_gives_up_instead_of_waiting_forever():
-    """A reply that never arrives must not block the caller indefinitely."""
+    """If a reply never arrives, the caller must not wait forever."""
     conn = FakeTransport()
     with pytest.raises(TimeoutError):
         await conn.send_command("PB.GetState", {}, timeout=0.01)
-    # And the abandoned future must not be left behind.
+    # Also, the future must be removed.
     assert conn._rpc_futures == {}
 
 
 async def test_fail_pending_commands_wakes_the_caller():
-    """A reply that can no longer arrive must not be waited out."""
+    """The caller must not wait for a reply that cannot arrive now."""
     conn = FakeTransport()
     task = asyncio.create_task(conn.send_command("PB.GetState", {}, timeout=None))
-    await asyncio.sleep(0)  # let it register its future
+    await asyncio.sleep(0)  # Let it register its future.
 
     await conn._fail_pending_commands()
 
@@ -91,12 +91,12 @@ async def test_fail_pending_commands_with_nothing_in_flight():
 
 
 async def test_a_reply_can_be_an_array():
-    """`RPC.List` answers with a bare list, not an object.
+    """`RPC.List` returns a list, not an object.
 
-    This is why `send_command` is not typed `dict | None`. The `PB.*`
-    handlers the grill's own app registers all answer with objects, and those
-    are the ones modelled in `fake_firmware/init.js` -- so when the type was
-    first narrowed, Mongoose's own services were not in the audit.
+    This is why the type of `send_command` is not `dict | None`. All the
+    `PB.*` handlers of the grill app return objects. Those handlers are in
+    `fake_firmware/init.js`. Thus, when the type was first made more
+    specific, we did not examine the core Mongoose services.
     """
     conn = FakeTransport()
     task = asyncio.create_task(conn.send_command("RPC.List", {}, timeout=None))
@@ -113,13 +113,13 @@ async def test_a_reply_can_be_an_array():
     [
         ({"a": 1}, {"a": 1}),
         (None, {}),
-        (["RPC.List"], {}),  # an array is not the object a getter asked for
+        (["RPC.List"], {}),  # A list is not the object that the caller asked for.
     ],
 )
 def test_as_dict_narrows_every_reply_shape(result, want):
-    """A type guard rather than `result or {}`.
+    """Use a type guard, not `result or {}`.
 
-    `or {}` passes an array straight through while telling the checker it is
-    a dict, which is exactly how the array case went unnoticed.
+    `or {}` returns a list with no change, but the type checker thinks that
+    it is a dict. Because of this, nobody saw the list case.
     """
     assert as_dict(result) == want

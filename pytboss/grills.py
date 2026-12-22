@@ -1,4 +1,4 @@
-"""Routines for accessing grill metadata."""
+"""Functions to read the grill data."""
 
 import json
 import math
@@ -15,23 +15,23 @@ from dukpy.evaljs import JSInterpreter
 from .exceptions import InvalidGrill
 
 _INTERPRETERS = threading.local()
-"""One JS interpreter per thread.
+"""One JavaScript interpreter for each thread.
 
-`dukpy.evaljs()` builds a fresh interpreter for every call, and each one reads
-three runtime `.js` files from disk. Parsing a single state reply evaluates two
-routines, so a poll costs six file reads -- which an asyncio caller does on its
-event loop.
+`dukpy.evaljs()` makes a new interpreter for each call, and each interpreter
+reads three `.js` files from disk. To parse one state reply, the code runs two
+functions. Thus, one request causes six file reads, and an asyncio caller does
+these reads on its event loop.
 
-Reusing one is safe here: the routines are self-contained functions evaluated
-as global scripts, and an interpreter survives a failed evaluation. It is kept
-thread-local rather than global because `get_grill()` is called through
-`asyncio.to_thread`, so parsing is not guaranteed to stay on one thread, and a
-QuickJS context is not documented as thread-safe.
+It is safe to use one interpreter again. Each function is complete by itself
+and runs as a global script. An interpreter continues to work after a failed
+run. Each thread has its own interpreter, because the code calls `get_grill()`
+through `asyncio.to_thread`. Thus, the parsing can occur on different threads,
+and the documentation does not say that a QuickJS context is thread-safe.
 """
 
 
 def _run_js(code: str, **kwargs: Any) -> Any:
-    """Evaluate `code` on this thread's interpreter."""
+    """Runs `code` on the interpreter of this thread."""
     interpreter = getattr(_INTERPRETERS, "interpreter", None)
     if interpreter is None:
         interpreter = JSInterpreter()
@@ -41,14 +41,14 @@ def _run_js(code: str, **kwargs: Any) -> Any:
 
 @cache
 def _get_grills() -> dict[str, Any]:
-    """Loads grill definitions, resolving their control board references.
+    """Loads the grill data, and puts the control board data in each grill.
 
-    grills.json stores each control board once and has grills reference it by
-    name. Twenty boards are shared across 147 models, and inlining them made
-    the file more than three times larger than it needed to be. Attach the
-    shared board object rather than a copy: every model on a board had a
-    byte-identical definition anyway, so callers see the structure they always
-    have, and models on one board now share a single dict.
+    grills.json keeps each control board one time. Each grill refers to its board
+    by name. 147 models share twenty boards. When each model had a full copy of
+    its board, the file was more than three times larger. The code attaches the
+    shared board object, not a copy. The board data was the same for all models
+    on a board. Thus, callers get the same structure as before, and all models on
+    one board share one dict.
     """
     data = json.loads(resources.files(__package__).joinpath("grills.json").read_text())
     control_boards = data["control_boards"]
@@ -59,30 +59,30 @@ def _get_grills() -> dict[str, Any]:
 
 
 UNSUPPORTED_MODELS = (
-    "PBX - test 1",  # Nonstandard data format
-    "PBV30DS",  # Nonstandard data format
-    "PBV30DX",  # Nonstandard data format
+    "PBX - test 1",  # The data format is not standard.
+    "PBV30DS",  # The data format is not standard.
+    "PBV30DX",  # The data format is not standard.
 )
 
-# The Louisiana Grills boards (LBL, LFS) ship parsing routines derived from the
-# PitBoss ones without adjusting for their shorter frame, which has no dedicated
-# smoker temperature field. Two fields are dropped as a result:
+# The Louisiana Grills boards (LBL, LFS) use parsing code that was copied from
+# the PitBoss code. The vendor did not change it for their shorter message,
+# which has no smoker temperature field. Thus, the code removes two fields:
 #
-#   * smokerActTemp reads no bytes of its own. It duplicates p4Temp's offset in
-#     the FE0B frame but the grill setpoint's in FE0C, so the merged value would
-#     flip depending on which frame arrived last. Neither reading holds up: the
-#     LFS models carry four meat probes, so p4Temp there is a real probe rather
-#     than a chamber sensor, and the LBL models carry two, so it reads 960 (None)
-#     regardless.
-#   * The grill temperature block spans bytes 20-22, overlapping moduleIsOn (21)
-#     and err1 (22). These frames are digit-per-byte, so no frame can satisfy
-#     both readings.
+#   * smokerActTemp has no bytes of its own. In the FE0B message, it uses the
+#     same position as p4Temp. In FE0C, it uses the position of the grill
+#     setpoint. Thus, the combined value would change with the message that
+#     arrived last. The two values are both incorrect. The LFS models have four
+#     meat probes, so p4Temp is a real probe, not a chamber sensor. The LBL
+#     models have two probes, so the value is always 960 (None).
+#   * The grill temperature bytes are 20-22. These are also the bytes of
+#     moduleIsOn (21) and err1 (22). Each byte in these messages holds one
+#     digit, so no message can give correct values for both.
 #
-# Both are discarded after parsing rather than rewritten to guessed offsets, so
-# the vendor routines stay byte-identical to what grills.json ships. Grill
-# temperatures come from the FE0C reply instead, which is how every other board
-# already works -- PBL comments the same switch block out of its own status
-# routine.
+# The code removes the two fields after parsing. It does not change the
+# positions to values that we guess. Thus, the vendor code stays the same as
+# in grills.json. The grill temperatures come from the FE0C reply. All other
+# boards already work this way. PBL also comments out the same switch block in
+# its status code.
 DROPPED_STATUS_FIELDS = {
     "LBL": frozenset({"smokerActTemp", "grillSetTemp", "grillTemp"}),
     "LFS": frozenset({"smokerActTemp", "grillSetTemp", "grillTemp"}),
@@ -91,54 +91,59 @@ DROPPED_STATUS_FIELDS = {
 DROPPED_TEMPERATURE_FIELDS = {
     "LBL": frozenset({"smokerActTemp"}),
     "LFS": frozenset({"smokerActTemp"}),
-    # PBVA's p4Temp reads no bytes of its own either: it duplicates
-    # grillSetTemp's offset in the FE0C frame, on a board whose models carry
-    # two meat probes -- so it reports the grill setpoint as a probe reading.
-    # The routine's conversion block also skips it, so on a Celsius grill the
-    # bogus reading additionally stays in Fahrenheit. Its status routine
-    # already emits no p4Temp (the whole temperature block there is commented
-    # out).
+    # On PBVA, p4Temp also has no bytes of its own. In the FE0C message, it
+    # uses the same position as grillSetTemp. The models with this board have
+    # two meat probes. Thus, p4Temp shows the grill setpoint as a probe value.
+    # The conversion code also does not change it, so on a Celsius grill the
+    # incorrect value also stays in Fahrenheit. The status code does not give
+    # p4Temp (all its temperature code is commented out).
     "PBVA": frozenset({"p4Temp"}),
 }
 
-# Fields these boards' temperature routine populates but forgets to run
-# through its `ftoc` helper, so they stay in Fahrenheit while every sibling
-# field is converted to the grill's Celsius unit -- two temperatures in one
-# reply in different units, with nothing marking which. Converted here to
-# match, but only when the frame reports Celsius. `grills.json` is generated
-# and must not be hand-edited (REVIEW.md); `DROPPED_*_FIELDS` uses this same
-# per-board shape for the same class of routine gap.
+# The temperature code of these boards sets these fields, but does not
+# change them with its `ftoc` function. Thus, they stay in Fahrenheit, but
+# all the other fields change to Celsius. One reply then has temperatures in
+# two units, and nothing shows which unit each field uses. The code changes
+# these fields to Celsius here, but only when the message uses Celsius.
+# `grills.json` is generated, and you must not edit it manually (see
+# REVIEW.md). `DROPPED_*_FIELDS` uses the same structure (one entry for each
+# board) for the same type of error in the vendor code.
 UNCONVERTED_FAHRENHEIT_FIELDS = {
     "PBA": frozenset({"p4Temp", "smokerActTemp"}),
     "PBE": frozenset({"p4Temp", "smokerActTemp"}),
     "PBT": frozenset({"p4Temp", "smokerActTemp"}),
 }
 
-# Setpoint lists that replace the catalogue's `temp_increment` at parse time,
-# keyed by model name. The board ignores setpoints that are not on its own
-# list, and `set_grill_temperature()` snaps onto the list declared here, so a
-# wrong list either hides real setpoints or sends ones the board drops.
+# Lists of temperature setpoints. When the code parses the model data, these
+# lists replace `temp_increment`. The key is the model name. The board ignores
+# setpoints that are not in its own list. `set_grill_temperature()` changes
+# the value to the nearest value in this list. Thus, if the list is
+# incorrect, the user cannot select some real setpoints, or the code sends
+# setpoints that the board ignores.
 #
-# `PB1100PSC2` is catalogued as `180/200/225/250/300/350/400/450/475/500`, but
-# a real board steps through nineteen (pytboss#633): 10F from 180 to 300, then
-# 325/350/375/400/450/500, the list its `PBL` siblings `PB850PS2`, `PB1150PS2`
-# and `PB1600PS1` already declare.
+# In the model data, the list for `PB1100PSC2` is
+# `180/200/225/250/300/350/400/450/475/500`. But a real board has nineteen
+# steps (pytboss#633): each 10F from 180 to 300, then 325/350/375/400/450/500.
+# The other `PBL` models `PB850PS2`, `PB1150PS2` and `PB1600PS1` already have
+# this list.
 #
-# Both lists are real. A January 2021 firmware update for the Pro Series PID
-# controllers changed the steps to 10F up to 300F and dropped 225F and 475F;
-# controllers had to be sent in or replaced. The override takes the updated
-# list, the only one anyone has verified, so a PB1100PSC2 still on the original
-# firmware gets too fine a list and drops the setpoints it lacks. Keying on
-# firmware instead is not possible: `get_firmware_version()` reports the WiFi
-# module's version, not the controller MCU's, and no RPC exposes the board's
-# step table.
+# The two lists are both real. A firmware update in January 2021 for the Pro
+# Series PID controllers changed the steps to 10F up to 300F, and removed 225F
+# and 475F. Users had to send the controllers in, or replace them. This code
+# uses the new list, because it is the only list that somebody checked. Thus,
+# a PB1100PSC2 with the old firmware gets a list with too many steps, and the
+# board ignores the setpoints that it does not have. The code cannot select the
+# list by firmware version. `get_firmware_version()` gives the version of the
+# WiFi module, not of the controller MCU, and no RPC gives the step table of
+# the board.
 #
-# `PB1100PSC3`, the only other `PBL` model on the ten-value list, is left alone
-# for lack of a report, not because its board is known to be coarse.
+# `PB1100PSC3` is the only other `PBL` model with the ten-value list. We do
+# not change it, because nobody has reported a problem. We do not know that
+# its board has only ten steps.
 #
-# Overridden here rather than in the data: `grills.json` is generated weekly
-# and must not be hand-edited (REVIEW.md), and `from_dict` is where it says to
-# reinterpret a value.
+# The change is here, not in the data. `grills.json` is generated each week,
+# and you must not edit it manually (see REVIEW.md). REVIEW.md says that
+# `from_dict` is the place to change how the code uses a value.
 TEMP_INCREMENT_OVERRIDES = {
     "PB1100PSC2": (
         180,
@@ -162,11 +167,12 @@ TEMP_INCREMENT_OVERRIDES = {
         500,
     ),
 }
-"""Tuples rather than lists: the value is copied into every `Grill` built for
-the model, and a shared list would let one caller's in-place edit rewrite the
-table for all later ones."""
+"""The values are tuples, not lists. The code copies the value into each
+`Grill` for the model. If the value was a shared list, one caller could change
+it, and that change would go into the table for all later callers."""
 
-# Typos in the vendor's command slugs, mapped to the canonical slug.
+# Spelling mistakes in the vendor's command names (slugs), and the correct
+# name for each.
 _COMMAND_SLUG_OVERRIDES = {
     "set-prove-1-temperature": "set-probe-1-temperature",
 }
@@ -211,15 +217,16 @@ parse(dukpy['message']);
 
 _FN_RE = re.compile(r"(.+ ?= ?)(\(.[^\)]+\))( ?=>)?(.+)")
 
-# The converting boards' `ftoc` helper short-circuits the disconnected-probe
-# sentinel with `typeof temp === "undefined" || temp === 960`, returning the
-# value unchanged -- but `convertTemperature` (in the template) has already
-# mapped 960 to `null`, and the guard does not cover `null`. So `ftoc(null)`
-# falls through to `Math.floor((null - 32) / 1.8)`, and JS coerces `null` to
-# 0: a disconnected probe reads -18 (degrees C) instead of None. Every
-# `=== 960` in the shipped routines is that guard (nothing else compares to
-# the sentinel), so extending it to `null` restores the intended None without
-# touching `grills.json`, which is generated (REVIEW.md).
+# On the boards that change the unit, the `ftoc` function returns the value
+# with no change if `typeof temp === "undefined" || temp === 960`. The value
+# 960 means that a probe is disconnected. But `convertTemperature` (in the
+# template) already changed 960 to `null`, and the check does not include
+# `null`. Thus, `ftoc(null)` runs `Math.floor((null - 32) / 1.8)`, and
+# JavaScript uses 0 for `null`. A disconnected probe then shows -18 (degrees
+# C), not None. All the `=== 960` checks in the vendor code are this check
+# (no other code compares to 960). Thus, if the check also includes `null`,
+# the result is None, as the vendor intended. This does not change
+# `grills.json`, which is generated (see REVIEW.md).
 _FTOC_SENTINEL_RE = re.compile(r"(\w+)\s*===\s*960\b")
 
 
@@ -319,7 +326,7 @@ class StateDict(TypedDict, total=False):
 
 
 def _drop_fields(state: StateDict | None, fields: Container[str]) -> StateDict | None:
-    """Removes fields a control board reads from bytes that don't hold them."""
+    """Removes the fields that a control board reads from the wrong bytes."""
     if state is None:
         return None
     return cast(StateDict, {k: v for k, v in state.items() if k not in fields})
@@ -328,18 +335,18 @@ def _drop_fields(state: StateDict | None, fields: Container[str]) -> StateDict |
 def _convert_missed_fields(
     state: StateDict | None, fields: Collection[str]
 ) -> StateDict | None:
-    """Converts fields the routine left in Fahrenheit to the frame's unit.
+    """Changes the fields that the vendor code left in Fahrenheit to the unit of the message.
 
-    Only when the reply reports Celsius (`isFahrenheit` false), mirroring the
-    board's own `if (!status.isFahrenheit)` conversion block -- the fields in
-    `fields` are the ones that block forgets. The arithmetic is `ftoc`'s:
-    `floor((f - 32) / 1.8)`. The sentinel is already `None` by here, so only
-    real readings are touched.
+    This occurs only when the reply uses Celsius (`isFahrenheit` is false),
+    as in the board's own `if (!status.isFahrenheit)` conversion code. The
+    fields in `fields` are the fields that the board code does not change.
+    The calculation is the same as in `ftoc`: `floor((f - 32) / 1.8)`. The
+    value 960 is already `None` here, so the code changes only real values.
 
-    Unlike `_drop_fields`, this edits `state` in place and returns the same
-    object. Safe where it is called, because `_drop_fields` runs first and
-    hands over a dict nobody else holds -- but it is not safe to call on a
-    parse result directly.
+    This function changes `state` directly, and returns the same object.
+    `_drop_fields` does not do this. It is safe where the code calls it,
+    because `_drop_fields` runs first and gives a dict that no other code
+    uses. But it is not safe to call it directly on a parse result.
     """
     if state is None or state.get("isFahrenheit") is not False:
         return state
@@ -367,10 +374,10 @@ class Command:
     def from_dict(cls, cmd_dict) -> "Command":
         """Creates a Command from a JSON dict.
 
-        :param cmd_dict: A `control_board_commands` entry from `grills.json`,
-            with a `slug` key and either a `hexadecimal` or a `function` key.
-            A command is built from one or the other, never both, so whichever
-            does not apply may be absent.
+        :param cmd_dict: A `control_board_commands` entry from `grills.json`.
+            It has a `slug` key, and a `hexadecimal` key or a `function` key.
+            The code makes a command from one of the two keys, never from
+            both. Thus, the key that is not used can be missing.
         """
         js_func = _scrub_js(cmd_dict.get("function"))
         return cls(
@@ -382,8 +389,8 @@ class Command:
     def __call__(self, *args) -> str:
         """Returns a hexadecimal command string.
 
-        :raise NotImplementedError: If this command has neither a static
-            hexadecimal value nor a JavaScript function to generate one.
+        :raise NotImplementedError: If this command has no fixed hexadecimal
+            value and no JavaScript function to make one.
         """
         if self._hex:
             return self._hex
@@ -395,55 +402,62 @@ class Command:
 
 
 def _live_code(js: str | None) -> str:
-    """The routine with commented-out code removed."""
+    """Returns the JavaScript code without the parts that are commented out."""
     if not js:
         return ""
     return re.sub(r"//.*", "", re.sub(r"/\*.*?\*/", "", js, flags=re.DOTALL))
 
 
 def _min_frame_bytes(js: str | None) -> int | None:
-    """The byte count the routine's own guard requires, or None if it has no guard.
+    """Returns the minimum number of bytes that the vendor code checks for.
 
-    Every routine opens with `if (parts < N) return null` intending to reject
-    a frame too short to read -- but `parts` is the Array, and `Array < N`
-    coerces to `NaN < N`, always false, so the guard never fires. A truncated
-    frame then indexes past the end (every `parts[i]` is `undefined`), and the
-    routine returns a fully-populated, entirely-falsy state rather than
-    nothing. `parts` is the hex split into byte pairs, so the intended
-    threshold is `N` bytes; recovered here and enforced in `parse_*`, since
-    `grills.json` is generated and must not be hand-edited (REVIEW.md)."""
+    Returns None if the code has no check.
+
+    Each vendor function starts with `if (parts < N) return null`. This check
+    must refuse a message that is too short. But `parts` is an Array, and
+    JavaScript changes `Array < N` to `NaN < N`, which is always false. Thus,
+    the check never works. Then, for a short message, the code reads past the
+    end (each `parts[i]` is `undefined`). It returns a state with all fields
+    set to false values, not nothing. `parts` is the hex text split into byte
+    pairs, so the intended minimum is `N` bytes. This function gets `N`, and
+    `parse_*` does the check. We cannot fix the vendor code, because
+    `grills.json` is generated, and you must not edit it manually (see
+    REVIEW.md)."""
     m = re.search(r"\bparts(?:\.length)?\s*<\s*(\d+)", _live_code(js))
     return int(m.group(1)) if m else None
 
 
 def _is_truncated(message: str, js: str | None) -> bool:
-    """Whether `message` is shorter than the routine needs to read.
+    """Returns True if `message` is shorter than the vendor code needs.
 
-    The vendor's dead `parts < N` guard, made to work: the routine splits the
-    hex into byte pairs, so a message carrying fewer than `N` bytes has it
-    reading past the end. A frame at or above the threshold is left alone.
+    This does the `parts < N` check that does not work in the vendor code.
+    The vendor code splits the hex text into byte pairs. Thus, if a message
+    has fewer than `N` bytes, the code reads past the end. This function
+    accepts a message with `N` bytes or more.
     """
     min_bytes = _min_frame_bytes(js)
     if min_bytes is None:
         return False
-    # `parseHexMessage` steps by two chars, so the byte count is `ceil(len/2)`.
+    # `parseHexMessage` reads two characters at a time, so the number of bytes
+    # is `ceil(len/2)`.
     return (len(message) + 1) // 2 < min_bytes
 
 
 @dataclass(frozen=True)
 class ControlBoard:
-    """Specifications for a control board connected via UART."""
+    """Specifications for a control board that connects through UART."""
 
     name: str
     """Name of the control board."""
 
     commands: dict[str, Command] = field(hash=False)
-    """Controller commands indexed by their slug.
+    """Controller commands, with their slug as the key.
 
-    Excluded from the hash (dicts are unhashable), so `frozen=True` delivers
-    the hashability it advertises. Equality still compares every field, and
-    equal boards agree on the hashable subset, so the `a == b` implies
-    `hash(a) == hash(b)` contract holds."""
+    This field is not in the hash, because a dict cannot be hashed. Thus,
+    `frozen=True` makes the class hashable, as it must. Equality still
+    compares all fields. If two boards are equal, the fields in the hash are
+    also equal. Thus, if `a == b`, then `hash(a) == hash(b)`, as Python
+    requires."""
 
     _status_js_func: str | None
     """JavaScript function body that parses a status reply."""
@@ -475,50 +489,54 @@ class ControlBoard:
 
     @property
     def converts_temperatures_to_celsius(self) -> bool:
-        """Whether the temperatures routine converts fahrenheit itself.
+        """Returns True if the temperatures code changes Fahrenheit values itself.
 
-        Most boards convert internally and report whichever unit the grill is
-        set to; some report fahrenheit always and convert with an `ftoc()`
-        helper in their JS. Consumers deciding what unit a value is in, or
-        what unit to send, need to know which.
+        Most boards change the unit internally, and send values in the unit of
+        the grill. Some boards always send Fahrenheit, and their JavaScript
+        changes the unit with an `ftoc()` function. Callers must know which type
+        of board it is, to know the unit of a value or the unit to send.
 
-        Read off the routine rather than a list of board names: a definitions
-        refresh can introduce a converting board, and only live code counts --
-        PBL2 ships PBL3's conversion block entirely commented out, which is
-        the whole difference between those two boards.
+        The code reads the JavaScript. It does not use a list of board names.
+        An update of the model data can add a board that changes the unit, and
+        only code that is not commented out has an effect. For example, PBL2 has
+        all of the PBL3 conversion code, but it is commented out. That is the
+        only difference between the two boards.
         """
         return "ftoc" in _live_code(self._temperatures_js_func)
 
     @property
     def converts_status_to_celsius(self) -> bool:
-        """Whether the status routine converts fahrenheit itself.
+        """Returns True if the status code changes Fahrenheit values itself.
 
-        The two routines for one board do not always agree: PBL3 converts in
-        its temperatures reply but not in its status reply.
+        The two functions of one board are not always the same. For example,
+        PBL3 changes the unit in its temperatures reply, but not in its status
+        reply.
         """
         return "ftoc" in _live_code(self._status_js_func)
 
     def emits(self, field: str) -> bool:
-        """Whether this board's routines can report `field`.
+        """Returns True if the code of this board can send `field`.
 
-        The boards do not all report the same state: PBM and PBM2 emit no
-        `erL`, most emit no `primeState`, and a few probe fields exist only
-        on some generations. A consumer creating an entity per field needs
-        to know which fields this board can ever produce, or the entity sits
-        permanently unknown.
+        Different boards send different state fields. PBM and PBM2 do not send
+        `erL`. Most boards do not send `primeState`. Some probe fields exist
+        only on some board generations. A caller that makes one entity for each
+        field must know which fields this board can send. If not, the entity
+        always shows "unknown".
 
-        True when live code in either parsing routine assigns the key in the
-        object it returns, and the field survives the post-parse drops
-        (`DROPPED_*_FIELDS`). Read off the routines rather than a list of
-        board names, like `converts_temperatures_to_celsius`: a definitions
-        refresh can add or remove a field, and only live code counts. The
-        key-assignment form matters too -- LFS comments `p1Target` out of
-        its status object literal but keeps a live
-        `status.p1Target = ftoc(status.p1Target)`, which converts undefined
-        and reports nothing.
+        Returns True if code that is not commented out in one of the two
+        parsing functions sets the key in the object that it returns, and the
+        code does not remove the field after parsing (`DROPPED_*_FIELDS`). The
+        code reads the JavaScript. It does not use a list of board names (as
+        in `converts_temperatures_to_celsius`). An update of the model data can
+        add or remove a field, and only code that is not commented out has an
+        effect. The type of assignment is also important. LFS comments out
+        `p1Target` in its status object, but keeps the line
+        `status.p1Target = ftoc(status.p1Target)`. That line changes an
+        undefined value, and sends nothing.
 
-        "Can report", not "always reports": some fields are conditional,
-        like `grillSetTemp` appearing only while the grill holds a setpoint.
+        "Can send" does not mean "always sends". Some fields occur only in some
+        conditions. For example, `grillSetTemp` occurs only while the grill has
+        a setpoint.
         """
         key = re.compile(rf"\b{re.escape(field)}\s*:")
         if field not in DROPPED_STATUS_FIELDS.get(
@@ -532,9 +550,9 @@ class ControlBoard:
     def parse_status(self, message: str) -> StateDict | None:
         """Parses a status message.
 
-        :param message: Raw status payload received from the grill.
-        :raise NotImplementedError: If this control board has no status-parsing
-            routine.
+        :param message: The raw status payload from the grill.
+        :raise NotImplementedError: If this control board has no function to
+            parse the status.
         """
         if not self._status_js_func:
             raise NotImplementedError
@@ -548,9 +566,9 @@ class ControlBoard:
     def parse_temperatures(self, message: str) -> StateDict | None:
         """Parses a temperatures message.
 
-        :param message: Raw temperatures payload received from the grill.
-        :raise NotImplementedError: If this control board has no
-            temperatures-parsing routine.
+        :param message: The raw temperatures payload from the grill.
+        :raise NotImplementedError: If this control board has no function to
+            parse the temperatures.
         """
         if not self._temperatures_js_func:
             raise NotImplementedError
@@ -579,12 +597,12 @@ class Grill:
     """Whether the grill has lights."""
 
     has_mpc: bool = False
-    """Whether the vendor's catalogue flags this grill as having MPC.
+    """True if the vendor's model data says that this grill has MPC.
 
-    What MPC is, the vendor does not say. No parsing routine or command
-    mentions it, and the companion `mpc_type` field is null on every model.
-    It is set on 34 of 147 grills and does not track the probe count, so it
-    is passed through as the vendor reports it rather than interpreted.
+    The vendor does not say what MPC is. No parsing function or command uses
+    it, and the related `mpc_type` field is null on all models. It is set on
+    34 of 147 grills, and it is not related to the number of probes. Thus, the
+    code gives the value from the vendor with no change.
     """
 
     min_temp: int | None = None
@@ -597,23 +615,26 @@ class Grill:
     """The number of meat probes available on the grill."""
 
     temp_increments: list[int] | None = field(default_factory=list, hash=False)
-    """Supported temperature increments, in Fahrenheit.
+    """Supported temperature steps, in Fahrenheit.
 
-    This and the two container fields below are excluded from the hash
-    (lists and dicts are unhashable), so `frozen=True` delivers the
-    hashability it advertises -- `set(get_grills())` raised `TypeError`.
-    Equality still compares every field."""
+    This field and the two list and dict fields below are not in the hash,
+    because lists and dicts cannot be hashed. Thus, `frozen=True` makes the
+    class hashable, as it must. Before, `set(get_grills())` raised
+    `TypeError`. Equality still compares all fields."""
 
     json: dict[str, Any] = field(default_factory=dict, hash=False)
     """The raw JSON returned by the PitBoss API."""
 
     celsius_temp_increments: list[int] | None = field(default_factory=list, hash=False)
-    """Supported temperature increments in Celsius, where the grill declares
-    its own list. Most do not; theirs is derived from `temp_increments`.
+    """Supported temperature steps in Celsius, if the grill has its own list.
 
-    Declared after `json` rather than beside `temp_increments`: `Grill` is not
-    `kw_only`, so inserting a field earlier would shift every positional
-    argument after it and silently change what an existing caller passes."""
+    Most grills do not have this list. For them, the code calculates the list
+    from `temp_increments`.
+
+    This field is after `json`, not next to `temp_increments`. `Grill` is not
+    `kw_only`. If a field was added before, all positional arguments after it
+    would move, and existing callers would give incorrect values with no
+    error."""
 
     @classmethod
     def from_dict(cls, grill_dict) -> "Grill":
@@ -628,14 +649,14 @@ class Grill:
         try:
             min_temp = int(grill_dict["min_temp"])
         except ValueError:
-            # Likely a string like "Smoke"
+            # Possibly a string, for example "Smoke".
             pass
 
         max_temp = None
         try:
             max_temp = int(grill_dict["max_temp"])
         except ValueError:
-            # Likely a string like "High"
+            # Possibly a string, for example "High".
             pass
 
         return cls(
@@ -661,17 +682,18 @@ class Grill:
 
 
 def get_grills(control_board: str | None = None) -> Iterable[Grill]:
-    """Retrieves grill specifications.
+    """Returns the grill specifications.
 
-    Grills with no status-parsing routine, or whose name is listed in
-    `UNSUPPORTED_MODELS`, are silently excluded.
+    The result does not include grills with no function to parse the status,
+    or grills with a name in `UNSUPPORTED_MODELS`. There is no error for them.
 
-    A few models are sold on two control board generations and appear once per
-    board. Without `control_board` each model is yielded once, so callers
-    listing every supported model do not see duplicates; with it, the models
-    yielded are those that ship with that particular board.
+    Some models are sold with two control board generations. These models
+    have one entry for each board. Without `control_board`, the result has
+    each model one time. Thus, a list of all supported models has no
+    duplicates. With `control_board`, the result has the models that use that
+    board.
 
-    :param control_board: If specified, returns only grills with this control board.
+    :param control_board: If given, returns only grills with this control board.
     """
     seen = set()
     for grill in _get_grills().values():
@@ -689,23 +711,24 @@ def get_grills(control_board: str | None = None) -> Iterable[Grill]:
 
 
 def get_grill(grill_name: str, control_board: str | None = None) -> Grill:
-    """Retrieves a grill specification.
+    """Returns one grill specification.
 
-    Unlike `get_grills()`, this does not exclude names listed in
-    `UNSUPPORTED_MODELS`; requesting one of those names will succeed here
-    but its control board's `parse_status`/`parse_temperatures` may raise
-    `NotImplementedError` when actually used.
+    This function does not remove the names in `UNSUPPORTED_MODELS`, as
+    `get_grills()` does. If you request one of those names, this function
+    returns it. But `parse_status` or `parse_temperatures` of its control board
+    can raise `NotImplementedError` when you use it.
 
-    A few models are sold on two control board generations, and the two boards
-    do not always parse identically. Pass `control_board` -- the prefix the
-    grill advertises over Bluetooth -- to select the right one. Without it, the
-    board the vendor lists most recently is returned.
+    Some models are sold with two control board generations, and the two
+    boards do not always parse data in the same way. To select the correct
+    board, give `control_board`. This is the prefix that the grill sends over
+    Bluetooth. Without it, the function returns the board that the vendor
+    added most recently.
 
-    :param grill_name: The name of the grill specification to retrieve.
-    :param control_board: If specified, returns the variant of this model that
-        ships with this control board.
+    :param grill_name: The name of the grill specification.
+    :param control_board: If given, returns the version of this model that
+        uses this control board.
     :raise pytboss.exceptions.InvalidGrill: If `grill_name` is not a known
-        grill model, or has no variant on `control_board`.
+        grill model, or if the model is not available with `control_board`.
     """
     if control_board is not None:
         for candidate in _get_grills().values():

@@ -1,15 +1,15 @@
 name: Release Drafter
 
-# Release Drafter rebuilds the draft from the merged pull requests, then Claude
-# puts a readable summary above that list. Every run starts over from the pull
-# requests, so edits made by hand to a draft last only until the next run. If
-# Claude fails, the plain list stays in place.
+# Release Drafter makes the draft again from the merged pull requests. Then
+# Claude puts a summary above that list. Each run starts again from the pull
+# requests. Thus, manual changes to a draft stay only until the next run. If
+# Claude fails, the list stays with no summary.
 
 "on":
   push:
     branches:
       - main
-  # Roll the draft version over on the 1st of each month even if nothing merges.
+  # Change the draft version on the 1st day of each month, also if nothing merges.
   schedule:
     - cron: "5 6 1 * *"
   workflow_dispatch:
@@ -17,7 +17,7 @@ name: Release Drafter
 permissions:
   contents: read
 
-# Every run redoes the whole draft, so only the latest one matters.
+# Each run makes all of the draft again, so only the last run is important.
 concurrency:
   group: release-drafter
   cancel-in-progress: true
@@ -29,37 +29,37 @@ jobs:
       release_id: ${{ steps.drafter.outputs.id }}
       notes: ${{ steps.drafter.outputs.body }}
     permissions:
-      # Release Drafter creates/updates the draft release.
+      # Release Drafter creates or updates the draft release.
       contents: write
       pull-requests: read
     steps:
-      # Tags are the input to the version calculation below, and a shallow
-      # clone does not carry them.
+      # The version calculation below uses the tags, and a shallow clone does
+      # not have them.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # Release Drafter resolves $RESOLVED_VERSION by semver-bumping the last
-      # tag, which has no notion of the calendar: on the first release of a new
-      # month it would draft 2026.8.7 rather than 2026.9.0. Compute the CalVer
-      # here and hand it to the action, which uses an explicit `version` input
-      # in preference to its own resolver.
+      # Release Drafter calculates $RESOLVED_VERSION from the last tag with
+      # semver rules, which do not know the date. Thus, on the first release of
+      # a new month, it would make 2026.8.7, not 2026.9.0. This step calculates
+      # the date-based version (CalVer) and gives it to the action. The action
+      # uses a `version` input before its own calculation.
       #
-      # Dates are UTC, matching the runner, so a release cut late in the last
-      # evening of a month in a western timezone lands in the next month.
+      # The dates are in UTC, as on the runner. Thus, a release late in the last
+      # evening of a month, in a timezone west of UTC, gets the next month.
       - name: Compute CalVer
         id: calver
         run: |
           set -euo pipefail
           prefix="$(date -u +%Y).$(date -u +%-m)"
-          # Tags are unpadded (2026.8.6, not 2026.08.06), so sort numerically
-          # on the patch field rather than lexically -- otherwise .10 would
-          # sort below .9.
+          # Tags have no leading zeros (2026.8.6, not 2026.08.06). Thus, sort
+          # the patch field as a number, not as text. If not, .10 would come
+          # before .9.
           patch="$(git tag --list "${prefix}.*" \
             | awk -F. '$1 "." $2 == "'"${prefix}"'" {print $3}' \
             | sort -n | tail -n1)"
           if [ -z "${patch}" ]; then
-            # First release of this month: reset the patch field.
+            # First release of this month: set the patch field to zero.
             version="${prefix}.0"
           else
             version="${prefix}.$((patch + 1))"
@@ -74,11 +74,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # Claude only ever runs here, where the token is read-only. The text it
-  # returns is the sole thing that reaches the job that can write.
+  # Claude runs only here, where the token can only read. Only the text that
+  # Claude returns goes to the job that can write.
   summarize:
     needs: update_release_draft
-    # Nothing to summarize when no pull request has merged since the release.
+    # If no pull request merged since the release, there is nothing to summarize.
     if: contains(needs.update_release_draft.outputs.notes, '(#')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -101,7 +101,7 @@ jobs:
           python3 -m scripts.release_notes collect release-notes.md \
             >pull-requests.md
 
-      # The CLI rather than claude-code-action, which rejects `push` events.
+      # Use the CLI, not claude-code-action, because the action refuses `push` events.
       - name: Summarize with Claude
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -138,7 +138,7 @@ jobs:
             and GitHub markdown, and stay under 400 words.
         run: |
           npm install --global --silent @anthropic-ai/claude-code@2.1.353
-          # No Bash, no writes, and reads are confined to the checkout.
+          # No Bash, no writes, and reads only in the checkout.
           claude --print "$PROMPT" \
             --model sonnet \
             --max-turns 30 \
@@ -160,8 +160,8 @@ jobs:
         run: |
           python3 -m scripts.release_notes assemble \
             "$RUNNER_TEMP/summary.md" release-notes.md >"$RUNNER_TEMP/body.md"
-          # A random delimiter, so that no text Claude returns can end the
-          # value early and set outputs of its own.
+          # Use a random delimiter, so that text from Claude cannot end the
+          # value too early and set its own outputs.
           delimiter="$(openssl rand -hex 16)"
           {
             echo "body<<$delimiter"
@@ -182,7 +182,7 @@ jobs:
           NOTES: ${{ needs.update_release_draft.outputs.notes }}
           BODY: ${{ needs.summarize.outputs.body }}
         run: |
-          # Leave it alone if somebody published or edited it in the meantime.
+          # Do not change it if somebody published or edited it during this run.
           if ! gh api "$RELEASE" | jq -e '
             def normalize: gsub("\r"; "") | sub("\\s+$"; "");
             .draft and (.body | normalize) == (env.NOTES | normalize)

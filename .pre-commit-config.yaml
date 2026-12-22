@@ -18,9 +18,9 @@ repos:
   - repo: https://github.com/cdce8p/python-typing-update
     rev: v0.9.0
     hooks:
-      # Run `python-typing-update` hook manually from time to time
-      # to update python typing syntax.
-      # Will require manual work, before submitting changes!
+      # Run the `python-typing-update` hook manually from time to time,
+      # to update the Python typing syntax.
+      # You must do some manual work before you submit the changes.
       # pre-commit run --hook-stage manual python-typing-update --all-files
       - id: python-typing-update
         stages: [manual]

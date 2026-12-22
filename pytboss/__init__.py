@@ -1,8 +1,9 @@
-"""Client library for controlling PitBoss/Dansons grills.
+"""Client library to control PitBoss/Dansons grills.
 
-Three transports reach a grill: Bluetooth LE, the Dansons WebSocket relay,
-and -- on grills that serve it -- Mongoose OS's HTTP RPC endpoint on the
-local network. All three present the same `PitBoss` API once connected.
+There are three transports to connect to a grill: Bluetooth LE, the Dansons
+WebSocket server, and (on some grills) the Mongoose OS HTTP RPC endpoint on
+the local network. After you connect, the `PitBoss` API is the same for all
+three.
 """
 
 from .api import PitBoss  # noqa: F401

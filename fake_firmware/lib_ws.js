@@ -1,9 +1,9 @@
-// Dummy placeholder for WebSocket library used by PitBoss firmware.
+// Fake version of the WebSocket library that the PitBoss firmware uses.
 //
 // Also see: https://firmware.dansonscorp.com/lib_ws.js
 //
-// Since we don't actually use any WebSocket features in our fake
-// implementation, we can simply replace all calls with noops.
+// The fake firmware does not use WebSocket features. Thus, all functions
+// here do nothing.
 
 load("api_log.js");
 

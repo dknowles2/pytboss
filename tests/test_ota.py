@@ -16,7 +16,7 @@ def mock_conn():
 
 
 async def test_update_sends_the_mongoose_method(mock_conn):
-    """`OTA.Update`, not `OTA.Start` -- no Mongoose image serves the latter."""
+    """`OTA.Update`, not `OTA.Start`. No Mongoose firmware has `OTA.Start`."""
     ota = OTA(mock_conn)
     await ota.update("http://example.com/firmware.zip")
     mock_conn.send_command.assert_awaited_once_with(
@@ -34,7 +34,7 @@ async def test_update_with_commit_timeout(mock_conn):
 
 
 async def test_update_omits_commit_timeout_rather_than_sending_null(mock_conn):
-    """No timeout means no automatic rollback, not a rollback after `None`."""
+    """With no timeout, the device does not go back automatically. It is not a timeout of `None`."""
     ota = OTA(mock_conn)
     await ota.update("http://example.com/firmware.zip")
     _, params = mock_conn.send_command.await_args.args
@@ -42,7 +42,7 @@ async def test_update_omits_commit_timeout_rather_than_sending_null(mock_conn):
 
 
 async def test_start_is_the_esp_idf_method(mock_conn):
-    """Kept because `OTA.Start` is correct on the `16.x` line, and only there."""
+    """We keep this method, because `OTA.Start` is correct on firmware `16.x`, and only there."""
     ota = OTA(mock_conn)
     await ota.start("http://example.com/firmware.bin", commit_timeout=60)
     mock_conn.send_command.assert_awaited_once_with(
@@ -78,7 +78,7 @@ async def test_create_snapshot_with_parameters(mock_conn):
 
 
 async def test_create_snapshot_sends_set_as_revert_false(mock_conn):
-    """`False` is a value the caller chose; only `None` means "unset"."""
+    """`False` is a value that the caller selected. Only `None` means "not set"."""
     ota = OTA(mock_conn)
     await ota.create_snapshot(set_as_revert=False)
     mock_conn.send_command.assert_awaited_once_with(
@@ -87,7 +87,7 @@ async def test_create_snapshot_sends_set_as_revert_false(mock_conn):
 
 
 async def test_get_boot_state(mock_conn):
-    """The shape Mongoose documents, and the one a real grill answered."""
+    """The format in the Mongoose documentation, and the reply from a real grill."""
     mock_conn.send_command.return_value = {
         "active_slot": 0,
         "is_committed": True,
@@ -109,21 +109,22 @@ async def test_get_boot_state_when_a_rollback_is_pending(mock_conn):
     }
     ota = OTA(mock_conn)
     result = await ota.get_boot_state()
-    # Without this the test is a tautology: `get_boot_state` passes the
-    # reply straight through, and the mock answers any method name -- so it
-    # passed with the RPC renamed to something that does not exist.
+    # Without this check, the test always passes. `get_boot_state` returns
+    # the reply with no change, and the mock replies to all method names.
+    # Thus, the test passed also when the RPC name was a name that does not
+    # exist.
     mock_conn.send_command.assert_awaited_once_with("OTA.GetBootState", {})
     assert result["is_committed"] is False
     assert result["commit_timeout"] == 300
 
 
 async def test_get_status_is_the_shape_a_grill_sends(mock_conn):
-    """A PB1600PS1 on 0.5.7, verbatim.
+    """The reply from a PB1600PS1 with firmware 0.5.7, with no changes.
 
-    `state` is an int, the text is under `message`, and progress is
-    `progress_percent`. The previous test here asserted `state="progress"`,
-    `msg` and `progress` -- a shape invented from the method name, which is
-    how the wrong docstring survived review.
+    `state` is an int, the text is in `message`, and the progress is in
+    `progress_percent`. The previous test checked `state="progress"`, `msg`
+    and `progress`. Somebody made up that format from the method name. For
+    this reason, the incorrect docstring passed review.
     """
     mock_conn.send_command.return_value = {
         "state": 0,
@@ -142,7 +143,7 @@ async def test_get_status_is_the_shape_a_grill_sends(mock_conn):
 
 
 async def test_getters_narrow_a_result_less_reply(mock_conn):
-    """`send_command` can answer `None`; a getter must still hand back a dict."""
+    """`send_command` can return `None`. A method that reads a value must still return a dict."""
     mock_conn.send_command.return_value = None
     ota = OTA(mock_conn)
     assert await ota.get_status() == {}

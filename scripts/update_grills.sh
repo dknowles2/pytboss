@@ -19,9 +19,10 @@ function get_commit_message() {
 	get_diff
 }
 
-# Dump to a temporary file first. Redirecting straight onto grills.json
-# truncates it before the script runs, so any mid-run failure would leave the
-# checked-in definitions empty.
+# Write to a temporary file first. If the output went directly to
+# grills.json, the shell would empty the file before the script runs. Then,
+# if the script failed during the run, the file in the repository would be
+# empty.
 TMP_JSON="$(mktemp)"
 trap 'rm -f "$TMP_JSON"' EXIT
 

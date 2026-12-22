@@ -1,6 +1,6 @@
 // Fake UART API.
 //
-// This roughly simulates the behavior of the PitBoss UART module.
+// This acts approximately like the PitBoss UART module.
 
 load("api_log.js");
 load("api_timer.js");

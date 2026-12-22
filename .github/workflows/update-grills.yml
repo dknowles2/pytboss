@@ -57,14 +57,15 @@ jobs:
           trap 'rm -f "$TMP_JSON"' EXIT
 
           echo "Running scripts/dump_grills.py"
-          # Dump to a temporary file first. Redirecting straight onto
-          # grills.json truncates it before the script runs, so a mid-run
-          # failure would commit empty definitions.
+          # Write to a temporary file first. If the output went directly
+          # to grills.json, the shell would empty the file before the
+          # script runs. Then a failure during the run would commit an
+          # empty file.
           uv run --no-sync python -m scripts.dump_grills >"$TMP_JSON"
 
-          # Summarise which models and boards this refresh adds or removes,
-          # while the previous definitions are still on disk, so the pull
-          # request can say what changed rather than only that something did.
+          # Make a list of the models and boards that this update adds or
+          # removes, while the old file is still on disk. Thus, the pull
+          # request can show what changed, not only that something changed.
           {
             echo "summary<<GRILLS_DIFF_EOF"
             uv run --no-sync python -m scripts.grills_diff "$GRILLS_JSON" "$TMP_JSON"
@@ -108,7 +109,7 @@ jobs:
           delete-branch: true
           labels: enhancement
 
-  # A separate job, so a Claude failure leaves the pull request itself intact.
+  # A separate job, so that if Claude fails, the pull request does not change.
   describe-pr:
     needs: update-grills-json
     if: needs.update-grills-json.outputs.pr_number != ''

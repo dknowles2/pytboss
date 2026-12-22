@@ -1,21 +1,20 @@
-"""Client library for Mongoose OS OTA (Over-The-Air update) RPCs.
+"""Client library for Mongoose OS OTA (over-the-air update) RPCs.
 
-A Mongoose core service rather than anything Dansons wrote, so none of it
-appears in the grill application and every shape here comes from `Mongoose's
-own documentation
-<https://mongoose-os.com/docs/mongoose-os/api/rpc/rpc-service-ota.md>`_,
-corroborated by `RPC.List` and `RPC.Describe` against a PB1600PS1.
+This is a core service of Mongoose. Dansons did not write it, so it is not in
+the grill application. All the data formats here come from the `Mongoose
+documentation
+<https://mongoose-os.com/docs/mongoose-os/api/rpc/rpc-service-ota.md>`_. We
+checked them with `RPC.List` and `RPC.Describe` on a PB1600PS1.
 
-**Not the same service on every grill.** The ESP-IDF firmware line --
-versioned `16.x`, on the PBC2, PBD, PBE, PBL2 and PBT boards -- serves
-`OTA.Start` and `OTA.BluetoothStart`, and none of `OTA.Update`, `Begin`,
-`Write`, `End`, `Commit` or `Revert`. Precisely the mirror image of the
-Mongoose set, so `PitBoss.list_rpcs()` is how a caller finds out which one it
-is talking to rather than assuming.
+**The service is different on some grills.** Firmware version `16.x` (on the
+PBC2, PBD, PBE, PBL2 and PBT boards) has `OTA.Start` and `OTA.BluetoothStart`.
+It does not have `OTA.Update`, `Begin`, `Write`, `End`, `Commit` or `Revert`.
+These are the opposite of the Mongoose RPCs. To find which set a grill has,
+use `PitBoss.list_rpcs()`. Do not guess.
 
-This is the sharpest surface in the library: a bad image is how a grill stops
-working entirely. `commit_timeout` and `commit()` are the pair that keep that
-recoverable -- see `update()`.
+This is the most dangerous part of the library. A bad firmware image can make
+a grill stop working fully. Use `commit_timeout` and `commit()` together, so
+that you can recover the grill. See `update()`.
 """
 
 from .transport import RPCResult, Transport, as_dict
@@ -35,21 +34,22 @@ class OTA:
         self._conn = conn
 
     async def update(self, url: str, commit_timeout: int | None = None) -> RPCResult:
-        """Downloads a firmware image and reboots into it.
+        """Downloads a firmware image and reboots with it.
 
-        Pass `commit_timeout` and the device rolls back to the previous image
-        unless `commit()` is called within that many seconds. That is what
-        stands between a bad image and a grill that needs the panel -- but it
-        is a promise the caller has to keep: set it and fail to commit, and a
-        good update undoes itself.
+        If you give `commit_timeout`, the device goes back to the previous
+        image if you do not call `commit()` within that number of seconds.
+        This prevents a bad image from making the grill stop working. But you
+        must call `commit()`. If you set the timeout and do not call
+        `commit()`, a good update is also removed.
 
-        Returns whatever the device answers rather than promising a shape;
-        the documentation specifies none, and nothing here has watched a real
-        grill run one.
+        Returns the reply of the device with no changes. The documentation
+        does not give a format for the reply, and we did not see a real grill
+        do an update.
 
         :param url: URL of the firmware zip file to download.
-        :param commit_timeout: Seconds to wait for a `commit()` before rolling
-            back. Omitted means no automatic rollback.
+        :param commit_timeout: The number of seconds to wait for `commit()`
+            before the device goes back to the previous image. If you do not
+            give it, the device does not go back automatically.
         """
         params: dict = {"url": url}
         if commit_timeout is not None:
@@ -57,19 +57,21 @@ class OTA:
         return await self._conn.send_command("OTA.Update", params)
 
     async def start(self, url: str, commit_timeout: int | None = None) -> RPCResult:
-        """Starts an update on an ESP-IDF grill.
+        """Starts an update on a grill with ESP-IDF firmware.
 
-        `OTA.Start` is real, but only on the `16.x` firmware line -- the
-        PBC2, PBD, PBE, PBL2 and PBT boards. No Mongoose image serves it, and
-        `RPC.List` on a PB1600PS1 does not list it, so on a `0.x` grill this
-        answers "name not found". `update()` is the Mongoose equivalent.
+        `OTA.Start` exists only on firmware version `16.x` (the PBC2, PBD,
+        PBE, PBL2 and PBT boards). No Mongoose firmware has it, and
+        `RPC.List` on a PB1600PS1 does not show it. Thus, on a grill with
+        firmware `0.x`, this returns "name not found". For Mongoose grills,
+        use `update()`.
 
-        Between 2026.8.4 and now this was the only way to start an update and
-        was documented as the Mongoose one, which it never was.
+        From version 2026.8.4 until this change, this was the only method to
+        start an update. Its documentation said that it was the Mongoose
+        method, but that was not correct.
 
         :param url: URL of the firmware image to download.
-        :param commit_timeout: Seconds to wait for a `commit()` before rolling
-            back.
+        :param commit_timeout: The number of seconds to wait for `commit()`
+            before the device goes back to the previous image.
         """
         params: dict = {"url": url}
         if commit_timeout is not None:
@@ -77,27 +79,27 @@ class OTA:
         return await self._conn.send_command("OTA.Start", params)
 
     async def commit(self) -> RPCResult:
-        """Keeps the running image, cancelling any pending rollback.
+        """Keeps the current image, and cancels the return to the previous image.
 
-        The other half of `update(commit_timeout=...)`. Without this call the
-        device reverts when that timer expires, so an update that downloaded
-        and booted successfully still undoes itself.
+        Use this with `update(commit_timeout=...)`. If you do not call it,
+        the device goes back to the previous image when the timer expires.
+        This occurs also if the update downloaded and started correctly.
         """
         return await self._conn.send_command("OTA.Commit", {})
 
     async def revert(self) -> RPCResult:
-        """Rolls back to the previous image without waiting for the timeout."""
+        """Goes back to the previous image immediately. Does not wait for the timeout."""
         return await self._conn.send_command("OTA.Revert", {})
 
     async def create_snapshot(
         self, set_as_revert: bool | None = None, commit_timeout: int | None = None
     ) -> RPCResult:
-        """Copies the running image into the inactive slot.
+        """Copies the current image into the slot that is not in use.
 
-        :param set_as_revert: Whether the snapshot becomes what a rollback
-            returns to.
-        :param commit_timeout: Seconds to wait for a `commit()` before rolling
-            back into the snapshot.
+        :param set_as_revert: If True, the device goes back to this copy
+            when it goes back to a previous image.
+        :param commit_timeout: The number of seconds to wait for `commit()`
+            before the device goes back to the copy.
         """
         params: dict = {}
         if set_as_revert is not None:
@@ -107,29 +109,30 @@ class OTA:
         return await self._conn.send_command("OTA.CreateSnapshot", params)
 
     async def get_boot_state(self) -> dict:
-        """Returns which image is running and whether it has been committed.
+        """Returns the image that is running, and if it is committed.
 
-        Answers `active_slot`, `is_committed`, `revert_slot` and
-        `commit_timeout`. `is_committed` false alongside a non-zero
-        `commit_timeout` means a rollback is pending and `commit()` has not
-        been called yet.
+        Returns `active_slot`, `is_committed`, `revert_slot` and
+        `commit_timeout`. If `is_committed` is false and `commit_timeout` is
+        not zero, the device will go back to the previous image, because
+        `commit()` was not called yet.
 
-        A cheap unauthenticated read, and the direct way to tell an update
-        landed rather than inferring it from `get_status()`.
+        This is a fast read that does not need a password. It is the direct
+        method to find if an update was installed. Do not use `get_status()`
+        for this.
         """
         return as_dict(await self._conn.send_command("OTA.GetBootState", {}))
 
     async def get_status(self) -> dict:
         """Returns the current OTA update status.
 
-        The reply, as a PB1600PS1 on 0.5.7 sends it::
+        This is the reply from a PB1600PS1 with firmware 0.5.7::
 
             {"state": 0, "message": "idle", "is_committed": true,
              "progress_percent": 0, "commit_timeout": 0, "partition": 0}
 
-        `state` is an int and not a string, the human-readable text is under
-        `message` and not `msg`, and progress is `progress_percent`. This was
-        documented the other way until 2026.8.4, from what the service name
-        suggests rather than from a reply.
+        `state` is an int, not a string. The text for people is in `message`,
+        not in `msg`. The progress is in `progress_percent`. Before version
+        2026.8.4, the documentation was not correct. It was written from the
+        service name, not from a real reply.
         """
         return as_dict(await self._conn.send_command("OTA.Status", {}))

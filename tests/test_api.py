@@ -95,14 +95,14 @@ class FakeTransport(Transport):
             await self._state_callback(None, temps)
 
     async def _send_prepared_command(self, cmd: dict) -> None:
-        _ = json.dumps(cmd)  # Ensure we can encode the cmd as JSON
+        _ = json.dumps(cmd)  # Make sure that the cmd can be encoded as JSON.
         dispatch = {
             "PB.GetTime": self._get_time,
             "PB.GetVirtualData": self._get_virtual_data,
             "PB.WiFiAwakeWDT": self._wifi_awake_wdt,
-            # Registered under the name the firmware uses -- `WiFi`, not
-            # `Wifi` -- so a wrong spelling falls through to the unknown
-            # method path rather than being quietly accepted.
+            # Registered with the name that the firmware uses (`WiFi`, not
+            # `Wifi`). Thus, an incorrect name goes to the unknown method
+            # code, and the fake does not accept it.
             "PB.SetWiFiUpdateFrequency": self._set_wifi_update_frequency,
             "PB.SetVirtualData": self._set_virtual_data,
             "PB.SetDevicePassword": self._set_password,
@@ -120,8 +120,8 @@ class FakeTransport(Transport):
         resp = {"id": cmd["id"]}
         handler = dispatch.get(cmd["method"])
         if handler is None:
-            # The frame a live grill answers for a method it does not
-            # serve; distinct from a served handler failing, below.
+            # The reply of a real grill for a method that it does not
+            # have. This is different from a method that fails (below).
             resp["error"] = {
                 "code": 404,
                 "message": f"No handler for {cmd['method']}",
@@ -129,7 +129,7 @@ class FakeTransport(Transport):
             await self._on_command_response(resp)
             return
         try:
-            # Like the firmware: handlers that return null produce a reply
+            # As in the firmware, handlers that return null send a reply
             # without a `result` key.
             result = handler(cmd["params"])
             if result is not None:
@@ -158,12 +158,12 @@ class FakeTransport(Transport):
         return {"time": self._uptime()}
 
     def _wifi_awake_wdt(self, params: dict) -> None:
-        """Password-checked, and ends in `return null` like the firmware."""
+        """Checks the password, and ends with `return null`, as the firmware does."""
         self._check_password(params)
         self.fast_updates_requested = True
 
     def _set_wifi_update_frequency(self, params: dict) -> None:
-        """Password-checked, and ends in `return null` like the firmware."""
+        """Checks the password, and ends with `return null`, as the firmware does."""
         self._check_password(params)
         self.wifi_update_frequency = {k: params[k] for k in ("slow", "fast")}
 
@@ -172,20 +172,20 @@ class FakeTransport(Transport):
         return dict(self.virtual_data)
 
     def _set_virtual_data(self, params: dict) -> None:
-        """Assign the payload wholesale and return nothing, as the firmware
-        does (its success path has no return statement at all)."""
+        """Replaces all the data with the payload, and returns nothing, as the
+        firmware does (its success path has no return statement)."""
         self._check_password(params)
         self.virtual_data = dict(params)
 
     def _set_password(self, params: dict) -> None:
-        """Ends in `return null` in every vendor image."""
+        """Ends with `return null` in all vendor firmware."""
         self._check_password(params)
         if "newPassword" not in params:
             raise KeyError(f"newPassword not in {params}")
         self.password = decode(bytes.fromhex(params["newPassword"])).decode()
 
     def _send_mcu_command(self, params: dict) -> None:
-        """Ends in `return null` in every vendor image."""
+        """Ends with `return null` in all vendor firmware."""
         self._check_password(params)
         if "command" not in params:
             raise KeyError("Command parameter missing")
@@ -195,7 +195,7 @@ class FakeTransport(Transport):
         self.last_mcu_command = bytes.fromhex(params["command"]).decode()
 
     def _list_rpcs(self, params: dict) -> list:
-        """Answers with a bare list, as the firmware does."""
+        """Returns a list, as the firmware does."""
         return ["RPC.List", "RPC.Ping", "PB.GetState", "PBL.GetLoaderVersion"]
 
     def _get_loader_version(self, params: dict) -> dict:
@@ -206,12 +206,12 @@ class FakeTransport(Transport):
         return {"sc_11": STATE_HEX, "sc_12": TEMPS_HEX}
 
     def _rename_device(self, params: dict) -> dict:
-        """Keeps the prefix and rejects rather than trims, as the firmware does.
+        """Keeps the prefix, and refuses bad names (does not trim them), as the firmware does.
 
-        The firmware splits on the first `-`, keeps everything up to and
-        including it, and appends the name -- so the reply is a whole device
-        id, not the name it was given. An empty name, or one with a leading
-        or trailing space, falls through to its `Invalid parameters` error.
+        The firmware splits at the first `-`, keeps all the text up to and
+        including it, and adds the name. Thus, the reply is a full device ID,
+        not the name that it got. An empty name, or a name that starts or ends
+        with a space, causes the `Invalid parameters` error.
         """
         self._check_password(params)
         name = params.get("name")
@@ -224,11 +224,12 @@ class FakeTransport(Transport):
         return {"newName": self.device_id}
 
     def _set_wifi_credentials(self, params: dict) -> None:
-        """Decodes the password under the WiFi key, as the firmware does.
+        """Decodes the password with the WiFi key, as the firmware does.
 
-        A separate key from the grill password's, so decoding with the wrong
-        one produces bytes rather than an error -- which is why the test
-        asserts the round trip rather than that a call was made.
+        This key is different from the key of the grill password. If the code
+        decodes with the wrong key, it gets bytes, not an error. For this
+        reason, the test checks the value after encode and decode, not only
+        that a call occurred.
         """
         self._check_password(params)
         if not isinstance(params.get("ssid"), str) or not isinstance(
@@ -248,8 +249,8 @@ class FakeTransport(Transport):
         {
             "ssid": "Kitchen",
             "bssid": "12:34:56:78:90:ab",
-            # `authMode`, not `auth`: the loader goes through the JS
-            # `Wifi.scan()` rather than the `Wifi.Scan` RPC.
+            # `authMode`, not `auth`, because the loader uses the JS
+            # function `Wifi.scan()`, not the `Wifi.Scan` RPC.
             "authMode": 3,
             "channel": 6,
             "rssi": -58,
@@ -257,7 +258,7 @@ class FakeTransport(Transport):
     ]
 
     def _start_wifi_scan(self, params: dict) -> dict:
-        """Unauthenticated, and leaves a scan already running alone."""
+        """Needs no password. Does not change a scan that is already running."""
         if self._wifi_scan["scanning"]:
             return dict(self._wifi_scan)
         self._wifi_scan = {"scanning": True, "results": None}
@@ -265,7 +266,7 @@ class FakeTransport(Transport):
         return dict(self._wifi_scan)
 
     def _get_wifi_scan_status(self, params: dict) -> dict:
-        """Destructive read, as the firmware is: it clears what it returns."""
+        """The read deletes the results, as in the firmware."""
         if self._wifi_scan["scanning"]:
             self._wifi_scan_polls += 1
             if self._wifi_scan_polls >= self.wifi_scan_polls_until_done:
@@ -280,7 +281,7 @@ class FakeTransport(Transport):
         return dict(self._wifi_scan)
 
     def _scan_wifi(self, params: dict) -> list:
-        """A bare array, in the shape Mongoose documents. Unauthenticated."""
+        """A list, in the format of the Mongoose documentation. Needs no password."""
         return [
             {
                 "ssid": "Kitchen",
@@ -371,7 +372,7 @@ async def test_init_bad_model(conn: FakeTransport):
 
 
 async def test_init_selects_the_given_control_board(conn: FakeTransport):
-    """PB850DX ships on two board generations that parse differently."""
+    """PB850DX is sold with two board generations that parse data differently."""
     default = api.PitBoss(conn, "PB850DX")
     await default.start()
     assert default.spec.control_board.name == "PBL3"
@@ -380,9 +381,9 @@ async def test_init_selects_the_given_control_board(conn: FakeTransport):
     await pbl2.start()
     assert pbl2.spec.control_board.name == "PBL2"
 
-    # Not merely a different label: PBL3 converts fahrenheit to celsius in its
-    # temperatures routine and PBL2 does not, so resolving one as the other
-    # converts a celsius reading twice.
+    # The difference is not only the name. PBL3 changes Fahrenheit to Celsius
+    # in its temperatures code, and PBL2 does not. Thus, if the code uses one
+    # for the other, it changes a Celsius value two times.
     assert (
         default.spec.control_board._temperatures_js_func
         != pbl2.spec.control_board._temperatures_js_func
@@ -420,7 +421,7 @@ async def test_set_password():
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.set_grill_password("newpwd")
     assert conn.password == "newpwd"
-    # Ensure we send the new password on subsequent actions
+    # Make sure that later actions send the new password.
     await pitboss.get_virtual_data()
 
 
@@ -429,7 +430,7 @@ async def test_set_password_with_old_password():
     pitboss = api.PitBoss(conn, "PBV4PS2", "oldpwd")
     await pitboss.set_grill_password("newpwd")
     assert conn.password == "newpwd"
-    # Ensure we send the new password on subsequent actions
+    # Make sure that later actions send the new password.
     await pitboss.get_virtual_data()
 
 
@@ -440,14 +441,14 @@ async def test_set_grill_temperature(pitboss: api.PitBoss, conn: FakeTransport):
 
 @pytest.mark.grill_params({"temp_increments": [180, 200, 220]})
 async def test_set_grill_temperature_high(pitboss: api.PitBoss, conn: FakeTransport):
-    """Above the range, the highest accepted setpoint."""
+    """A value above the range gives the highest accepted setpoint."""
     assert (await pitboss.set_grill_temperature(400)) is None
     assert conn.last_mcu_command == "set-temperature(220, True)"
 
 
 @pytest.mark.grill_params({"temp_increments": [180, 200, 220]})
 async def test_set_grill_temperature_low(pitboss: api.PitBoss, conn: FakeTransport):
-    """Below the range, the lowest accepted setpoint."""
+    """A value below the range gives the lowest accepted setpoint."""
     assert (await pitboss.set_grill_temperature(100)) is None
     assert conn.last_mcu_command == "set-temperature(180, True)"
 
@@ -456,7 +457,7 @@ async def test_set_grill_temperature_low(pitboss: api.PitBoss, conn: FakeTranspo
 async def test_set_grill_temperature_snaps_to_the_nearest(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """The board ignores anything that is not on its list."""
+    """The board ignores all values that are not in its list."""
     assert (await pitboss.set_grill_temperature(206)) is None
     assert conn.last_mcu_command == "set-temperature(200, True)"
 
@@ -465,9 +466,9 @@ async def test_set_grill_temperature_snaps_to_the_nearest(
 async def test_set_grill_temperature_in_celsius(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """A grill reporting Celsius is sent Celsius, not a Fahrenheit bound."""
+    """A grill that uses Celsius gets a Celsius value, not a Fahrenheit limit."""
     pitboss._state["isFahrenheit"] = False
-    # 180/190/200F floor to 82/87/93C.
+    # 180/190/200F round down to 82/87/93C.
     assert (await pitboss.set_grill_temperature(88)) is None
     assert conn.last_mcu_command == "set-temperature(87, False)"
 
@@ -532,9 +533,9 @@ async def test_get_state(conn: FakeTransport, password: str):
 
 
 async def test_get_uptime_is_extrapolated_between_reads(pitboss: api.PitBoss):
-    """Uptime advances with the clock, so it need not be asked for again."""
-    # Expressed as a fraction of the TTL so that changing the TTL cannot
-    # silently turn this into a test of the re-read path instead.
+    """The uptime increases with the clock, so the code does not ask for it again."""
+    # Use a fraction of the TTL. Then, if somebody changes the TTL, this
+    # test does not change into a test of the read-again code.
     steps = [api._UPTIME_TTL / 8, api._UPTIME_TTL / 4, api._UPTIME_TTL / 2]
     with freeze_time("2025-06-01 00:00:00") as ft:
         first = await pitboss.get_uptime()
@@ -544,13 +545,13 @@ async def test_get_uptime_is_extrapolated_between_reads(pitboss: api.PitBoss):
 
 
 async def test_get_uptime_extrapolation_runs_ahead_not_behind():
-    """The RPC round trip biases extrapolations ahead of the grill, on purpose.
+    """Because of the RPC time, the calculated uptime is ahead of the grill, on purpose.
 
-    The firmware's checkPassword accepts a key built from its current
-    10-second bucket or the next one (x or x + 1, never x - 1), so an
-    estimate that runs ahead is forgiven and one that runs behind is
-    rejected. The cache timestamp is therefore taken before the request
-    goes out; stamping it after the reply would flip the bias behind.
+    The firmware's checkPassword accepts a key from its current 10-second
+    period or the next period (x or x + 1, never x - 1). Thus, it accepts a
+    value that is ahead, and refuses a value that is behind. For this
+    reason, the code records the time before it sends the request. If it
+    recorded the time after the reply, the value would be behind.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
@@ -558,37 +559,38 @@ async def test_get_uptime_extrapolation_runs_ahead_not_behind():
     with freeze_time("2025-06-01 00:00:00") as ft:
 
         def slow_get_time(params: dict) -> dict:
-            ft.tick(5)  # the request takes 5 seconds to reach the grill
+            ft.tick(5)  # The request takes 5 seconds to get to the grill.
             return {"time": 100.0}
 
         conn._get_time = slow_get_time  # type: ignore[method-assign]
         assert await pitboss.get_uptime() == 100.0
-        # The grill is at ~100s; the extrapolation must not lag behind it.
+        # The grill is at approximately 100 s. The calculated value must not be
+        # less than that.
         assert await pitboss.get_uptime() >= 100.0 + 5.0
 
 
 async def test_get_uptime_extrapolates_when_a_re_read_comes_back_unreadable(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """One unreadable reply must not throw away a good earlier one.
+    """One bad reply must not delete a good value from before.
 
-    Falling back to 0.0 here would build `timed_key` from an uptime the
-    grill left behind long ago, and a password-protected grill rejects
-    every command signed with it. The clock has kept running, so the last
-    known uptime plus the elapsed time is a far better answer than nothing.
+    If the code used 0.0 here, `timed_key` would use an uptime that is
+    much too low, and a grill with a password would refuse all commands
+    with that key. The clock continued to run. Thus, the last known uptime
+    plus the time since then is a much better value than nothing.
     """
     with freeze_time("2025-06-01 00:00:00") as ft:
         first = await pitboss.get_uptime()
         assert first > 0.0
 
-        # The cache goes stale, and the grill answers without a `time`.
+        # The stored value expires, and the grill replies without a `time`.
         ft.tick(api._UPTIME_TTL + 30.0)
         with mock.patch.object(conn, "send_command", AsyncMock(return_value={})):
             assert await pitboss.get_uptime() == first + api._UPTIME_TTL + 30.0
 
 
 async def test_get_uptime_is_re_read_once_the_cache_is_stale(pitboss: api.PitBoss):
-    """The fake grill counts up per read, so a fresh read is far lower."""
+    """The fake grill adds one at each read, so a new read is much lower."""
     with freeze_time("2025-06-01 00:00:00") as ft:
         first = await pitboss.get_uptime()
         ft.tick(api._UPTIME_TTL + 1)
@@ -623,7 +625,8 @@ async def test_on_state_received_unparseable_payload():
         called = True
 
     await pitboss.subscribe_state(cb)
-    # Neither a status nor a temperatures payload; nothing to parse.
+    # This is not a status payload or a temperatures payload. There is
+    # nothing to parse.
     await conn.send_state(None)
     assert not called
 
@@ -643,7 +646,7 @@ async def test_on_state_received_async_callback():
 
 
 async def test_state_callback_may_call_back_into_the_api():
-    """`get_state()` takes the api lock, so dispatch must not hold it."""
+    """`get_state()` uses the API lock, so the dispatch must not hold it."""
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
@@ -658,7 +661,7 @@ async def test_state_callback_may_call_back_into_the_api():
 
 
 async def test_state_callback_may_subscribe_another():
-    """`subscribe_state()` takes the api lock, so dispatch must not hold it."""
+    """`subscribe_state()` uses the API lock, so the dispatch must not hold it."""
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
@@ -675,11 +678,11 @@ async def test_state_callback_may_subscribe_another():
 
 
 async def test_a_subscriber_added_mid_dispatch_waits_for_the_next_update():
-    """The subscriber list is snapshotted before dispatch begins.
+    """The code copies the subscriber list before the dispatch starts.
 
-    Without that, appending to the list while it is being iterated hands the
-    in-flight update to a subscriber that was not registered when it landed
-    -- and on the vdata path, one that never saw the state it goes with.
+    If not, a subscriber that is added to the list during the loop gets
+    the current update, but it was not registered when the update arrived.
+    For vdata, that subscriber also did not get the related state.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
@@ -704,7 +707,7 @@ async def test_a_subscriber_added_mid_dispatch_waits_for_the_next_update():
 
 
 async def test_state_subscriber_with_async_call_method():
-    """`iscoroutinefunction` cannot see through an `async __call__`."""
+    """`iscoroutinefunction` cannot identify an `async __call__` as async."""
 
     class Subscriber:
         def __init__(self):
@@ -742,7 +745,7 @@ async def test_on_vdata_received():
 
 
 async def test_set_probe_2_temperature_unsupported(pitboss: api.PitBoss):
-    # The default mock_control_board fixture doesn't register this command.
+    # The default mock_control_board fixture does not register this command.
     with pytest.raises(UnsupportedOperation):
         await pitboss.set_probe_2_temperature(120)
 
@@ -782,19 +785,19 @@ async def test_set_mcu_update_timer():
 
 
 async def test_set_wifi_update_frequency(pitboss: api.PitBoss, conn: FakeTransport):
-    """Reaches the grill, rather than merely being sent.
+    """The command gets to the grill. It is not only sent.
 
-    Driven through the fake's own handler instead of a mocked `send_command`:
-    a mock asserts the name the code happens to send, which is how the
-    `Wifi`/`WiFi` mismatch survived. The fake registers only the name the
-    firmware does, so a wrong spelling fails here as it does on a grill.
+    This test uses the handler of the fake, not a mock of `send_command`. A
+    mock only checks the name that the code sends. Because of this, nobody
+    found the `Wifi`/`WiFi` error. The fake registers only the name that the
+    firmware uses. Thus, an incorrect name fails here, as it does on a grill.
     """
     assert await pitboss.set_wifi_update_frequency(fast=1, slow=10) is None
     assert conn.wifi_update_frequency == {"slow": 10, "fast": 1}
 
 
 async def test_set_wifi_update_frequency_uses_the_name_the_firmware_registers():
-    """`Wifi` is answered with "name not found"; the F is capital."""
+    """The reply to `Wifi` is "name not found". The F must be a capital letter."""
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
@@ -829,7 +832,7 @@ async def test_ping():
 
 
 async def test_list_rpcs(pitboss: api.PitBoss):
-    """The reply is a bare list rather than an object."""
+    """The reply is a list, not an object."""
     assert await pitboss.list_rpcs() == [
         "RPC.List",
         "RPC.Ping",
@@ -839,7 +842,7 @@ async def test_list_rpcs(pitboss: api.PitBoss):
 
 
 async def test_list_rpcs_when_the_grill_answers_with_nothing():
-    """A grill that does not serve it must not hand back a non-list."""
+    """For a grill that does not have the RPC, the result must be a list."""
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
@@ -852,11 +855,11 @@ async def test_get_loader_version(pitboss: api.PitBoss):
 
 
 async def test_get_loader_version_when_the_grill_has_no_loader():
-    """The real unserved-method answer is mg_rpc's 404 error frame.
+    """For a method that does not exist, the real reply is the mg_rpc 404 error.
 
-    The old test mocked `send_command` returning `None` -- a reply the "does
-    not serve it" case cannot produce -- so it certified the docstring
-    without testing it: the real path raised `RPCError`.
+    The old test made `send_command` return `None`. A grill without the
+    method cannot send that reply. Thus, the test agreed with the docstring,
+    but did not test the real code, which raised `RPCError`.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
@@ -868,7 +871,8 @@ async def test_get_loader_version_when_the_grill_has_no_loader():
     ):
         assert await pitboss.get_loader_version() is None
 
-    # A loader that exists but *fails* is not silently read as absent.
+    # If the loader exists but *fails*, the code must not think that there is
+    # no loader.
     with (
         mock.patch.object(
             conn, "send_command", AsyncMock(side_effect=RPCError("boom", -1))
@@ -879,7 +883,7 @@ async def test_get_loader_version_when_the_grill_has_no_loader():
 
 
 async def test_scan_wifi_networks_when_the_grill_has_no_loader():
-    """`[]`, as documented -- not the `RPCError` the 404 frame arrives as."""
+    """Returns `[]`, as documented. Does not raise the `RPCError` from the 404 reply."""
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
@@ -892,7 +896,7 @@ async def test_scan_wifi_networks_when_the_grill_has_no_loader():
 
 
 async def test_get_state_updates_the_cached_state(conn: FakeTransport, password: str):
-    """A polling-only connection must still keep the cache current."""
+    """A connection that only sends requests must still keep the stored state current."""
     pitboss = api.PitBoss(conn, "PBV4PS2", password)
     await pitboss.start()
     assert pitboss._state == {}
@@ -912,7 +916,7 @@ async def test_set_temperature_unit(pitboss: api.PitBoss, conn: FakeTransport):
 
 
 async def test_a_rejected_password_raises_unauthorized():
-    """The 401 has to be distinguishable without matching on the message."""
+    """The code must find the 401 without a comparison of the message text."""
     conn = FakeTransport("thepassword")
     pitboss = api.PitBoss(conn, "PBV4PS2", "wrongpassword")
     await pitboss.start()
@@ -921,7 +925,7 @@ async def test_a_rejected_password_raises_unauthorized():
         await pitboss.get_state()
     assert caught.value.code == 401
 
-    # Still an RPCError, so anything already catching that keeps working.
+    # It is still an RPCError, so code that catches RPCError still works.
     assert isinstance(caught.value, RPCError)
 
 
@@ -930,23 +934,23 @@ async def test_other_rpc_errors_keep_their_code():
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
 
-    # An unknown method answers mg_rpc's 404, as a live grill does.
+    # An unknown method gets the mg_rpc 404, as on a real grill.
     with pytest.raises(RPCError) as caught:
         await pitboss._conn.send_command("No.SuchMethod", {})
     assert not isinstance(caught.value, Unauthorized)
     assert caught.value.code == 404
 
-    # A served handler that fails keeps its own, different code.
+    # A method that exists but fails has a different code.
     with pytest.raises(RPCError) as caught:
         await pitboss._conn.send_command("PB.SendMCUCommand", {})
     assert caught.value.code == -1
 
 
 async def test_an_error_without_a_code_is_still_an_rpc_error():
-    """Nothing guarantees the device sends one."""
+    """The device does not always send a code."""
     assert RPCError("boom").code is None
-    # And the message-only constructor still works, as does the bare
-    # `Unauthorized` that `auth` and the fake transport both raise.
+    # The constructor with only a message still works. `Unauthorized` with
+    # no arguments (which `auth` and the fake transport raise) also works.
     assert str(RPCError("boom")) == "boom"
     assert str(Unauthorized()) == ""
 
@@ -955,7 +959,7 @@ async def test_an_error_without_a_code_is_still_an_rpc_error():
 async def test_set_probe_target_uses_the_board_command_when_there_is_one(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """The mock board declares `set-probe-1-temperature` and nothing else."""
+    """The mock board has `set-probe-1-temperature` and no other probe command."""
     await pitboss.set_probe_target(1, 165)
 
     assert conn.last_mcu_command == "set-probe-1-temperature(165, True)"
@@ -978,7 +982,7 @@ async def test_set_probe_target_falls_back_to_virtual_data(
 async def test_virtual_data_writes_preserve_what_is_already_there(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """The firmware assigns wholesale, so a write must merge client-side."""
+    """The firmware replaces all the data, so the client must merge the data before a write."""
     conn.virtual_data = {"p2T": 165}
     pitboss._state["moduleIsOn"] = True
 
@@ -992,14 +996,14 @@ async def test_virtual_data_writes_preserve_what_is_already_there(
 async def test_virtual_data_is_always_fahrenheit(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """Whatever unit the grill itself is working in."""
+    """The value uses the current unit of the grill."""
     pitboss._state["moduleIsOn"] = True
     pitboss._state["isFahrenheit"] = False
 
     await pitboss.set_probe_target(2, 74)
 
     assert conn.virtual_data["p2T"] == 165
-    # ...and comes back in the grill's unit, round-tripping.
+    # ...and the value comes back in the unit of the grill, with no change.
     assert (await pitboss.get_probe_targets())[2] == 74
 
 
@@ -1007,7 +1011,7 @@ async def test_virtual_data_is_always_fahrenheit(
 async def test_set_probe_target_refuses_while_the_grill_is_off(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """The firmware rejects the write and wipes the store at power-off."""
+    """The firmware refuses the write, and clears the virtual data when the grill turns off."""
     pitboss._state["moduleIsOn"] = False
 
     with pytest.raises(UnsupportedOperation):
@@ -1030,21 +1034,21 @@ async def test_a_reported_target_wins_over_virtual_data(
 async def test_the_password_never_reaches_the_scratchpad_as_data(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """`_authenticate` used to mutate the caller's payload."""
+    """Before a fix, `_authenticate` changed the payload of the caller."""
     pitboss._state["moduleIsOn"] = True
 
     payload = {"p2T": 165}
     await pitboss.set_virtual_data(payload)
 
-    # The caller's dict is untouched...
+    # The dict of the caller does not change...
     assert payload == {"p2T": 165}
-    # ...and reads never hand the credential back as if it were data.
+    # ...and reads never return the password as if it were data.
     assert "psw" not in await pitboss.get_virtual_data()
-    # It does still reach the device, though: the firmware stores the params
-    # of the last write verbatim and authentication travels in that same
-    # object, so this is a protocol constraint rather than something the
-    # library can avoid. Stripping it on read is what keeps it out of every
-    # consumer's hands.
+    # But the password still goes to the device. The firmware keeps the
+    # params of the last write with no changes, and the password is in the
+    # same object. The protocol requires this, and the library cannot prevent
+    # it. The library removes the password when it reads the data, so that
+    # callers never get it.
     if pitboss._password:
         assert "psw" in conn.virtual_data
 
@@ -1064,28 +1068,28 @@ async def test_reboot():
         conn, "send_command_without_answer", AsyncMock(return_value=None)
     ) as send:
         assert await pitboss.reboot() is None
-        # Without an answer: the board reboots before it could send one.
+        # There is no reply, because the board reboots before it can send one.
         send.assert_awaited_once_with("Sys.Reboot", {})
 
 
 async def test_request_fast_updates(pitboss: api.PitBoss, conn: FakeTransport):
-    """Reaches the grill, and returns nothing because the reply carries nothing.
+    """The command gets to the grill, and returns nothing because the reply has nothing.
 
-    Driven through the fake's own handler rather than a mocked
-    `send_command`: a mock returning a dict would be asserting on a reply no
-    grill sends, and one returning `None` would also break `PB.GetTime`,
-    which authentication needs. The fake refuses a wrong password, so the
-    `with_password` case proves this call is authenticated.
+    This test uses the handler of the fake, not a mock of `send_command`. A
+    mock that returns a dict would test a reply that no grill sends. A mock
+    that returns `None` would also break `PB.GetTime`, which the password
+    code needs. The fake refuses an incorrect password. Thus, the
+    `with_password` case shows that this call sends the password.
     """
     await pitboss.request_fast_updates()
     assert conn.fast_updates_requested is True
 
 
 async def test_turn_grill_on(pitboss: api.PitBoss, conn: FakeTransport):
-    """Sent as a raw MCU command: no board declares a slug for it.
+    """The code sends a raw MCU command, because no board has a slug for it.
 
-    The hex is asserted rather than the decoded command, because that is what
-    identifies it -- FE0101FF against FE0102FF for off.
+    The test checks the hex value, not the decoded command, because the hex
+    value identifies it: FE0101FF for on, and FE0102FF for off.
     """
     with mock.patch.object(
         conn, "send_command", AsyncMock(return_value=None)
@@ -1098,10 +1102,10 @@ async def test_turn_grill_on(pitboss: api.PitBoss, conn: FakeTransport):
 
 
 async def test_no_board_declares_a_turn_on_command():
-    """The reason `turn_grill_on` cannot mirror `turn_grill_off`.
+    """The reason that `turn_grill_on` cannot work in the same way as `turn_grill_off`.
 
-    Every model declares `turn-off`; none declares a counterpart, which is
-    why this is a raw command rather than a slug.
+    All models have `turn-off`, but no model has a command to turn on. For
+    this reason, the code uses a raw command, not a slug.
     """
     with_off = with_on = 0
     for grill in grills.get_grills():
@@ -1114,25 +1118,25 @@ async def test_no_board_declares_a_turn_on_command():
 
 
 def test_the_turn_on_command_collides_with_nothing():
-    """`FE0101FF` must not be some other board's command under a slug.
+    """`FE0101FF` must not be a different command (with a slug) on a different board.
 
-    The safety property behind sending a raw command: whatever else the
-    catalogue contains, nothing already means this.
+    This is why it is safe to send a raw command: no other entry in the
+    model data uses this value.
     """
     for grill in grills.get_grills():
         for slug, command in grill.control_board.commands.items():
             try:
                 rendered = command()
             except TypeError:
-                continue  # takes arguments; not a fixed command
+                continue  # This command has arguments. It is not a fixed command.
             assert rendered != "FE0101FF", f"{grill.name} declares it as {slug}"
 
 
 async def test_on_vdata_received_accepts_a_decoded_object():
-    """`wss` hands over an object; `ble` hands over the text it was printed as.
+    """`wss` gives an object. `ble` gives the text that the firmware printed.
 
-    Virtual data reaches `wss` as a member of an already-parsed status frame,
-    so it arrives decoded, while `ble` reads it off the debug log as text.
+    `wss` gets virtual data as part of a status message that is already
+    parsed, so the data is decoded. `ble` reads it from the debug log as text.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
@@ -1157,25 +1161,26 @@ async def test_on_vdata_received_accepts_a_decoded_object():
     ids=["empty", "blanked", "status_only", "temperatures_only"],
 )
 async def test_get_state_survives_a_partial_reply(reply, want):
-    """The firmware blanks both frames while a command is in flight.
+    """The firmware clears the two messages while a command is in progress.
 
     `sendMCUCommand` clears `lastStatus.sc_11` and `sc_12` before it writes to
-    the MCU and refills them from the next reply, so a poll landing in that
-    window is answered with empty strings rather than an error.
+    the MCU, and sets them again from the next reply. Thus, a request in that
+    time gets empty strings, not an error.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
     with mock.patch.object(conn, "send_command", AsyncMock(return_value=reply)):
         state = await pitboss.get_state()
-    # The half that *is* present still parses. `isinstance(state, dict)` held
-    # even with both parse branches removed and an empty StateDict returned,
-    # so it proved only that nothing raised.
+    # The message that *is* there still parses. The old check
+    # `isinstance(state, dict)` passed also when the code had no parse
+    # branches and returned an empty StateDict. Thus, it showed only that no
+    # error occurred.
     assert state == want
 
 
 async def test_get_uptime_does_not_cache_a_reply_it_cannot_read():
-    """Caching it would keep `timed_key` wrong for the whole TTL."""
+    """If the code kept the bad value, `timed_key` would be incorrect until the TTL expires."""
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
@@ -1183,8 +1188,8 @@ async def test_get_uptime_does_not_cache_a_reply_it_cannot_read():
     with mock.patch.object(conn, "send_command", AsyncMock(return_value={})):
         assert await pitboss.get_uptime() == 0.0
 
-    # The next call must go back to the grill rather than extrapolate from a
-    # value it never got.
+    # The next call must ask the grill again. It must not calculate from a
+    # value that it did not get.
     with mock.patch.object(
         conn, "send_command", AsyncMock(return_value={"time": 500.0})
     ):
@@ -1194,14 +1199,14 @@ async def test_get_uptime_does_not_cache_a_reply_it_cannot_read():
 async def test_rename_device_keeps_the_prefix(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """The reply is a whole device id, not the name that was sent."""
+    """The reply is a full device ID, not the name that the code sent."""
     assert await pitboss.rename_device("Patio") == "PBL-Patio"
     assert conn.device_id == "PBL-Patio"
 
 
 @pytest.mark.parametrize("name", ["", " Patio", "Patio "])
 async def test_rename_device_rejects_rather_than_trims(pitboss: api.PitBoss, name: str):
-    """The firmware does not trim; it falls through to its error path."""
+    """The firmware does not remove the spaces. It returns an error."""
     with pytest.raises(RPCError):
         await pitboss.rename_device(name)
 
@@ -1218,10 +1223,11 @@ async def test_rename_device_requires_the_password():
 async def test_set_wifi_credentials_obfuscates_the_password(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """Round trip, because the WiFi key is not the grill password's key.
+    """Encode and decode, because the WiFi key is not the key of the grill password.
 
-    Decoding with the wrong key yields bytes rather than raising, so
-    asserting the value that comes back out is what pins the key.
+    If the code decodes with the wrong key, it gets bytes, not an error.
+    Thus, the test checks the decoded value, to make sure that the key is
+    correct.
     """
     await pitboss.set_wifi_credentials("Kitchen", "hunter2")
     assert conn.wifi_credentials == {"ssid": "Kitchen", "pass": "hunter2"}
@@ -1248,7 +1254,7 @@ async def test_debug_pstate(pitboss: api.PitBoss, conn: FakeTransport):
 
 
 async def test_debug_pstate_is_empty_when_the_cloud_never_set_it(pitboss: api.PitBoss):
-    """Nothing on the grill writes it, so a never-paired grill answers empty."""
+    """Nothing on the grill writes it. Thus, a grill that was never paired returns an empty value."""
     assert await pitboss.debug_pstate() == ""
 
 
@@ -1279,7 +1285,7 @@ async def test_start_wifi_scan_does_not_restart_one_in_flight(
 async def test_get_wifi_scan_status_hands_the_results_back_only_once(
     pitboss: api.PitBoss,
 ):
-    """The firmware clears its stored results as it returns them."""
+    """The firmware deletes its stored results when it returns them."""
     await pitboss.start_wifi_scan()
     first = await pitboss.get_wifi_scan_status()
     assert first["results"] == FakeTransport.LOADER_NETWORKS
@@ -1310,40 +1316,40 @@ async def test_scan_wifi_networks_drives_the_whole_dance(
 async def test_scan_wifi_networks_gives_up_at_the_timeout(
     pitboss: api.PitBoss, conn: FakeTransport
 ):
-    """A scan that never finishes must not poll forever."""
+    """If a scan never completes, the code must not request the status forever."""
     conn.wifi_scan_polls_until_done = 10**6
     assert await pitboss.scan_wifi_networks(timeout=0.05, poll_interval=0.01) == []
 
 
 async def test_scan_wifi_networks_starts_a_fresh_scan_each_time(pitboss: api.PitBoss):
-    """A consumed result must not make the next call come back empty."""
+    """A result that was already read must not make the next call return an empty list."""
     await pitboss.start_wifi_scan()
-    await pitboss.get_wifi_scan_status()  # consumes them
+    await pitboss.get_wifi_scan_status()  # This read deletes the results.
     assert await pitboss.scan_wifi_networks(poll_interval=0) == (
         FakeTransport.LOADER_NETWORKS
     )
 
 
 async def test_scan_wifi_networks_stops_when_the_grill_is_not_scanning():
-    """Not scanning and holding nothing: no point polling to the timeout."""
+    """No scan runs and there are no results, so do not request the status until the timeout."""
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await pitboss.start()
     idle = AsyncMock(return_value={"scanning": False, "results": None})
     with mock.patch.object(conn, "send_command", idle):
         assert await pitboss.scan_wifi_networks(poll_interval=0) == []
-    # start + a single status poll, rather than polling to the timeout.
+    # One start and one status request, not requests until the timeout.
     assert idle.await_count == 2
 
 
 async def test_on_vdata_received_strips_the_password():
-    """The push path leaks what `get_virtual_data()` carefully removes.
+    """Updates from the grill contained the password that `get_virtual_data()` removes.
 
-    An authenticated `PB.SetVirtualData` hands its whole params object to the
-    firmware, which stores it verbatim and pushes it back -- on the BLE debug
-    log and as `data` on the websocket status frame. Every subscriber was
-    handed the encoded password, and the encoding is not protection: the key
-    is `timed_key(uptime)` and this library implements both ends.
+    A `PB.SetVirtualData` with a password sends all its params to the
+    firmware. The firmware keeps them with no changes and sends them back, on
+    the BLE debug log and as `data` in the WebSocket status message. All
+    subscribers got the encoded password. The encoding does not protect it:
+    the key is `timed_key(uptime)`, and this library can encode and decode it.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
@@ -1358,13 +1364,13 @@ async def test_on_vdata_received_strips_the_password():
 
 
 async def test_board_gated_commands_never_raise_a_bare_keyerror():
-    """A board without the command is an `UnsupportedOperation`, not a crash.
+    """A board without the command raises `UnsupportedOperation`. It does not crash.
 
-    `set_probe_temperature` sent its slug unguarded while its probe-2 sibling
-    checked membership and raised the documented error -- so the same call
-    crashed with `KeyError('set-probe-1-temperature')` on the 95 of 137
-    models whose board does not declare it. Same hole for the primer motor
-    on 26 models.
+    Before, `set_probe_temperature` sent its slug with no check. The method
+    for probe 2 did a check and raised the documented error. Thus, on the 95
+    of 137 models with a board that does not have the command, the call
+    crashed with `KeyError('set-probe-1-temperature')`. The primer motor had
+    the same problem on 26 models.
     """
     checked = 0
     for grill in grills.get_grills():
@@ -1380,44 +1386,45 @@ async def test_board_gated_commands_never_raise_a_bare_keyerror():
             try:
                 await op
             except UnsupportedOperation:
-                pass  # the documented answer for a board without the command
+                pass  # The documented result for a board without the command.
             except RPCError:
-                # An artifact of `FakeTransport._send_mcu_command` decoding
-                # the hex as UTF-8, not of the code under test. The command
-                # was rendered and sent, which is all this sweep asks.
+                # This error comes from `FakeTransport._send_mcu_command`,
+                # which decodes the hex as UTF-8. It does not come from the
+                # code under test. The command was made and sent. This test
+                # checks only that.
                 pass
         checked += 1
-    assert checked > 100  # the sweep really covered the catalogue
+    assert checked > 100  # The test really checked the model data.
 
 
 async def test_state_arriving_before_start_is_ignored():
-    """A transport can be connected and receiving before `start()` runs.
+    """A transport can connect and get data before `start()` runs.
 
-    Home Assistant connects through `reset_device` during discovery and
-    calls `start()` later. The state callback is registered in `__init__`,
-    but the spec that parses frames only exists once `start()` resolves it
-    -- a frame in that window raised `AttributeError` inside the
-    transport's dispatch, where no caller sees it.
+    Home Assistant connects through `reset_device` during discovery, and
+    calls `start()` later. `__init__` registers the state callback, but the
+    spec that parses messages exists only after `start()`. Before a fix, a
+    message in that time raised `AttributeError` in the transport code,
+    where no caller sees it.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
     await conn.connect()
 
-    await conn.send_state(STATE_HEX)  # before start(): ignored, not a crash
+    await conn.send_state(STATE_HEX)  # Before start(): ignored, no crash.
 
     await pitboss.start()
     received = []
     await pitboss.subscribe_state(received.append)
-    await conn.send_state(STATE_HEX)  # after start(): parsed as ever
+    await conn.send_state(STATE_HEX)  # After start(): parsed as usual.
     assert received and received[0]["moduleIsOn"] is True
 
 
 async def test_one_raising_state_subscriber_does_not_starve_the_rest():
-    """A subscriber that raises must not skip the ones registered after it.
+    """A subscriber that raises an error must not stop the subscribers after it.
 
-    The fan-out had no per-callback isolation, so the first to raise skipped
-    every later subscriber for that update and the exception escaped into
-    the transport's dispatch.
+    Before, the code did not catch errors for each callback. Thus, the first
+    error stopped all later subscribers for that update, and the exception
+    went into the transport code.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PBV4PS2")
@@ -1434,9 +1441,9 @@ async def test_one_raising_state_subscriber_does_not_starve_the_rest():
     await pitboss.subscribe_state(bad)
     await pitboss.subscribe_state(good)
 
-    await conn.send_state(STATE_HEX)  # must not raise out
+    await conn.send_state(STATE_HEX)  # Must not raise an error.
 
-    assert seen == ["bad", "good"]  # the raiser did not starve the rest
+    assert seen == ["bad", "good"]  # The error did not stop the other callback.
 
 
 async def test_one_raising_vdata_subscriber_does_not_starve_the_rest():
@@ -1458,34 +1465,36 @@ async def test_one_raising_vdata_subscriber_does_not_starve_the_rest():
 
 
 async def test_pb1100psc2_reaches_the_setpoints_its_board_really_has():
-    """pytboss#633, end to end on the real spec rather than a fixture.
+    """pytboss#633, tested from start to end with the real spec, not a fixture.
 
-    The catalogue's ten-value list made ten of the board's Celsius setpoints
-    unreachable: a request for one snapped to a neighbour, and the integration
-    then showed a target the user never asked for.
+    With the ten-value list from the model data, the user could not select ten
+    of the Celsius setpoints of the board. A request for one of them changed to
+    a nearby value, and the integration then showed a target that the user did
+    not ask for.
     """
     conn = FakeTransport()
     pitboss = api.PitBoss(conn, "PB1100PSC2")
     await pitboss.start()
 
-    # The nineteen setpoints stepped through on the controller in Celsius
-    # mode, which the board derives by flooring its Fahrenheit list.
+    # The nineteen setpoints of the controller in Celsius mode. The board
+    # calculates them from its Fahrenheit list, and rounds down.
     assert pitboss.accepted_setpoints(fahrenheit=False) == [
         82, 87, 93, 98, 104, 110, 115, 121, 126, 132,
         137, 143, 148, 162, 176, 190, 204, 232, 260,
     ]  # fmt: skip
 
-    # 104C is one of them. Against the catalogue's ten-value list, which
-    # floors to 82/93/107/121/148/176/204/232/246/260, it snapped to 107C --
-    # not a setpoint the board has, so the board snapped again, to 110C, and
-    # the integration reported a target nobody asked for.
+    # 104C is one of them. With the ten-value list from the model data (which
+    # rounds down to 82/93/107/121/148/176/204/232/246/260), it changed to
+    # 107C. The board does not have that setpoint, so the board changed it
+    # again, to 110C. The integration then showed a target that nobody asked
+    # for.
     pitboss._state["isFahrenheit"] = False
     with mock.patch.object(api.PitBoss, "_send_hex_command", autospec=True) as send_hex:
         await pitboss.set_grill_temperature(104)
 
     cmd = pitboss.spec.control_board.commands["set-temperature"]
     send_hex.assert_called_once_with(pitboss, cmd(104, False))
-    # PBL's routine takes one parameter and sends the number as given, so the
-    # board snaps against its own Celsius list -- which is why the derived
-    # list above has to match it.
+    # The PBL code has one parameter, and sends the number with no change.
+    # Thus, the board changes it to the nearest value in its own Celsius list.
+    # For this reason, the calculated list above must be the same as that list.
     assert cmd(104, False) == cmd(104)

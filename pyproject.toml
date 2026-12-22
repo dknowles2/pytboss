@@ -40,14 +40,15 @@ exclude = ["fake_firmware"]
 write_to = "pytboss/_version.py"
 
 [tool.ruff]
-# Stated rather than inferred. `ruff format` decides where to wrap from
-# `line-length`, so CI and a local run have to agree on it, and the target
-# version is otherwise derived from `requires-python` at a distance.
+# These values are set here, so that ruff does not calculate them. `ruff
+# format` uses `line-length` to decide where to break lines. Thus, CI and a
+# local run must use the same value. If not set here, ruff gets the target
+# version from `requires-python`, which is in a different part of the file.
 #
-# Deliberately no `[tool.ruff.lint] select`: ruff's default set is much wider
-# than the `E4, E7, E9, F` the docs describe -- it includes BLE, B, S, ASYNC
-# and more, which is why `# noqa: BLE001` appears in this tree at all. Naming
-# a narrower set here would silently switch rules off.
+# There is no `[tool.ruff.lint] select`, on purpose. The default set of ruff
+# rules is much larger than the `E4, E7, E9, F` in the documentation. It
+# includes BLE, B, S, ASYNC and others. That is why the code contains
+# `# noqa: BLE001`. A smaller set here would turn off rules with no warning.
 line-length    = 88
 target-version = "py312"
 
@@ -66,8 +67,9 @@ test = [
 dev = [
     {include-group = "test"},
     "pre-commit==4.7.0",
-    # Transitive dependency of pre-commit, pinned here only so Dependabot
-    # tracks it as a direct dependency: it cannot bump transitive packages
-    # that exist only in uv.lock. See dependabot/dependabot-core#16449.
+    # An indirect dependency of pre-commit. Its version is set here only so
+    # that Dependabot updates it as a direct dependency. Dependabot cannot
+    # update indirect packages that are only in uv.lock. See
+    # dependabot/dependabot-core#16449.
     "virtualenv==21.19.0",
 ]

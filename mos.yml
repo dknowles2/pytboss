@@ -40,5 +40,5 @@ conds:
   - when: mos.platform == "esp32"
     apply:
       build_vars:
-        # Increase app szie for ESP32
+        # Increase the app size for the ESP32.
         APP_SLOT_SIZE: 0x190000

@@ -23,9 +23,9 @@ class Config:
         return as_dict(await self._conn.send_command("Sys.GetInfo", {}))
 
     async def get_config(self, key: str | None = None) -> dict:
-        """Retrieves device configuration subtree.
+        """Reads a part of the device configuration.
 
-        :param key: Optional path to config object. e.g. `wifi.sta.ssid`.
+        :param key: Optional path to a config object. For example, `wifi.sta.ssid`.
         """
         params = {}
         if key:
@@ -33,9 +33,9 @@ class Config:
         return as_dict(await self._conn.send_command("Config.Get", params))
 
     async def save_config(self, reboot: bool = True):
-        """Writes an existing device configuration on flash.
+        """Saves the current device configuration to flash memory.
 
-        :param reboot: Whether to reboot the device after the call.
+        :param reboot: If True, reboots the device after the call.
         """
         fn: SendCommandFn = self._conn.send_command
         if reboot:

@@ -42,12 +42,13 @@ DisconnectCallback = Callable[[BleakClient], None]
 """A callback function called when the BLE connection is disconnected."""
 
 MAX_RPC_RESPONSE_SIZE = 64 * 1024
-"""Largest reply this transport will try to assemble, in bytes.
+"""The largest reply, in bytes, that this transport will read.
 
-The length comes off the wire, so a corrupt or desynchronised control
-notification can ask for up to 4 GiB. Nothing the library sends provokes a
-reply anywhere near this bound: the largest are `FS.Get`, capped at 512 bytes
-of content, and `RPC.List`, about 1.4 kB on a grill serving 56 methods."""
+The length comes from the device. Thus, a bad control notification, or one
+that is out of sequence, can ask for up to 4 GiB. No command from this library
+gets a reply that is near this limit. The largest replies are from `FS.Get`
+(512 bytes of content at most) and `RPC.List` (about 1.4 kB on a grill with 56
+methods)."""
 
 
 class BleConnection(Transport):
@@ -64,40 +65,42 @@ class BleConnection(Transport):
     ) -> None:
         """Initializes a BleConnection.
 
-        :param ble_device: BLE device to use for transport.
-        :param disconnect_callback: Function to call when the BLE connection is disconnected.
-        :param loop: An asyncio loop to use. If `None`, the default loop will be used.
+        :param ble_device: The BLE device for the transport.
+        :param disconnect_callback: The function to call when the BLE connection closes.
+        :param loop: The asyncio loop to use. If `None`, the code uses the default loop.
         """
         super().__init__(loop=loop)
         self._ble_device: BLEDevice = ble_device
         self._disconnect_callback = disconnect_callback
         self._is_connected = False
         self._reconnecting = False
-        # Serializes connect/disconnect/reset_device. Establishing a
-        # connection takes seconds, and a consumer driving reconnects from
-        # discovery -- Home Assistant schedules a reset per advertisement
-        # while `is_connected()` is False -- piles several up in exactly that
-        # window. Unserialized, their disconnect/connect steps interleave on
-        # the same object and the losing `establish_connection` leaks a
-        # connected client. Distinct from `self._lock`, which serializes GATT
-        # I/O; holding that one for the length of a connect would stall the
-        # receive path.
+        # Lets only one connect, disconnect or reset_device run at a time. A
+        # connection takes some seconds. During that time, a caller that
+        # reconnects from discovery can start many more. For example, Home
+        # Assistant starts a reset for each advertisement while
+        # `is_connected()` is False. Without this lock, their disconnect and
+        # connect steps mix on the same object, and one `establish_connection`
+        # leaves a connected client that nothing uses. This lock is different
+        # from `self._lock`, which lets only one GATT read or write run at a
+        # time. If a connect held `self._lock`, the code could not receive data.
         self._lifecycle_lock = asyncio.Lock()
 
     async def connect(self) -> None:
         """Starts the connection to the device.
 
-        Does nothing if already connected or if no BLE device was set.
+        Does nothing if the connection is already open, or if there is no BLE
+        device.
         """
         async with self._lifecycle_lock:
             await self._connect_locked()
 
     async def _connect_locked(self) -> None:
         if self._is_connected:
-            # Debug, not a warning: this is a documented no-op, and consumers
-            # hit it on a normal path -- Home Assistant connects through
-            # `reset_device` during discovery and then calls `PitBoss.start`,
-            # whose `connect()` lands here at every Bluetooth setup.
+            # Use debug, not warning. The docstring says that this case does
+            # nothing, and it occurs during normal use. Home Assistant connects
+            # through `reset_device` during discovery, and then calls
+            # `PitBoss.start`. That `connect()` comes here at each Bluetooth
+            # setup.
             _LOGGER.debug("Already connected. Ignoring call to connect().")
             return
         if self._ble_device is None:
@@ -108,9 +111,9 @@ class BleConnection(Transport):
             name=self._ble_device.name or "<unknown>",
             disconnected_callback=self._on_disconnected,
         )
-        # Only once the notifications are registered: until they are there is
-        # no receive path, so a command would be sent and never answered while
-        # `is_connected()` claimed otherwise.
+        # Do this only after the notifications are registered. Before that,
+        # the code cannot receive data. A command would get no reply, but
+        # `is_connected()` would return True.
         try:
             await self._ble_client.start_notify(
                 CHAR_RPC_RX_CTL, self._on_rpc_data_received
@@ -119,9 +122,9 @@ class BleConnection(Transport):
                 CHAR_DEBUG_LOG, self._on_debug_log_received
             )
         except Exception:
-            # The connection itself succeeded, so leaving it behind holds a
-            # slot on an adapter that has few, and the next `connect()` would
-            # overwrite the only reference to it.
+            # The connection was made. If the code did not close it, it would
+            # use one of the few connection slots on the adapter. Also, the
+            # next `connect()` would replace the only reference to it.
             client, self._ble_client = self._ble_client, None
             try:
                 await client.disconnect()
@@ -131,24 +134,25 @@ class BleConnection(Transport):
         self._is_connected = True
 
     def _on_disconnected(self, client: BleakClient) -> None:
-        """Called when our Bluetooth client is disconnected."""
+        """Called when the Bluetooth client disconnects."""
         _LOGGER.debug("Bluetooth disconnected.")
         self._is_connected = False
-        # Released here as well as in `_disconnect_locked`, which drops it for
-        # the same reason: `_send_prepared_command` decides whether it can
-        # send from this reference alone, so a client left behind turns an
-        # unsolicited drop into `BleakError` where an explicit disconnect
-        # gives `NotConnectedError`. Guarded on identity because a reconnect
-        # may already have put a live client here.
+        # Clear the client here, and also in `_disconnect_locked`, for the
+        # same reason. `_send_prepared_command` uses only this reference to
+        # decide if it can send. If the old client stays, a connection that
+        # closes unexpectedly causes `BleakError`. A disconnect that the code
+        # starts causes `NotConnectedError`. The code compares identity,
+        # because a reconnect can already have put a new client here.
         if self._ble_client is client:
             self._ble_client = None
-        # Bleak calls this synchronously, so the cleanup has to be scheduled.
-        # Guarded because this also fires while the loop is shutting down,
-        # where scheduling raises inside bleak's own callback.
+        # Bleak calls this function synchronously, so the code must schedule
+        # the cleanup as a task. Bleak also calls it while the loop stops.
+        # Then, the schedule step raises an error in the bleak callback, so
+        # the code catches it.
         if not self._loop.is_closed():
-            # The coroutine is built before `create_task` is called, so it has
-            # to be closed explicitly when scheduling fails -- otherwise it is
-            # abandoned unawaited and warns from wherever the collector runs.
+            # The code makes the coroutine before it calls `create_task`. If
+            # the schedule step fails, the code must close the coroutine.
+            # If not, nothing awaits it, and Python shows a warning later.
             coro = self._fail_pending_commands()
             try:
                 self._loop.create_task(coro)
@@ -169,31 +173,31 @@ class BleConnection(Transport):
             try:
                 await self._ble_client.disconnect()
             except Exception as ex:  # noqa: BLE001
-                # Bluetooth is awful. Sometimes even disconnects fail.
+                # Bluetooth is not reliable. Sometimes a disconnect also fails.
                 _LOGGER.debug("Failed to disconnect: %s", ex)
-            # Released either way: a client kept after a disconnect answers a
-            # later command with a raw `BleakError` instead of the
-            # `NotConnectedError` every other transport raises.
+            # Clear the client in all cases. If the client stays after a
+            # disconnect, a later command raises `BleakError`. All the other
+            # transports raise `NotConnectedError`.
             self._ble_client = None
         self._is_connected = False
-        # Not left to bleak's disconnected callback: when `disconnect()`
-        # itself raised above, or on a backend that does not fire the
-        # callback for a locally-initiated disconnect, nothing else fails
-        # the commands in flight and their callers wait out the full
-        # timeout. Idempotent with the callback path.
+        # Do not let the bleak disconnect callback do this. If
+        # `disconnect()` raised an error above, or if the backend does not
+        # call the callback for a disconnect that this code starts, no other
+        # code fails the commands that wait for replies. Their callers then
+        # wait for the full timeout. It is safe if the callback also does it.
         await self._fail_pending_commands()
 
     async def reset_device(self, ble_device: BLEDevice):
-        """Resets the BLE device used for transport.
+        """Changes the BLE device for the transport.
 
-        A reset that arrives while already connected to the same device --
-        by address -- only adopts the fresher `BLEDevice` and keeps the
-        connection. Discovery-driven consumers queue a reset per
-        advertisement seen while disconnected, and by the time the later
-        ones run, the first has already connected; tearing that connection
-        down to rebuild it against the same grill was pure churn.
+        If the connection is already open to the same device (the same
+        address), the code only uses the newer `BLEDevice` and keeps the
+        connection. Callers that use discovery start a reset for each
+        advertisement while they are disconnected. When the later resets
+        run, the first reset has already connected. It is not useful to
+        close that connection and open it again to the same grill.
 
-        :param ble_device: BLE device to use for transport.
+        :param ble_device: The BLE device for the transport.
         """
         async with self._lifecycle_lock:
             if (
@@ -214,22 +218,23 @@ class BleConnection(Transport):
                 self._reconnecting = False
 
     def is_connected(self) -> bool:
-        """Whether the device is currently connected."""
+        """Returns True if the device is connected."""
         return self._is_connected
 
     async def _send_prepared_command(self, cmd: dict):
         if self._ble_client is None:
-            # Raised rather than returned: swallowing the send left the caller
-            # awaiting a reply for a command that was never put on the wire,
-            # so it waited out its whole timeout to learn nothing.
+            # Raise an error. Do not only return. Before, the code returned
+            # with no error. Then the caller waited for a reply to a command
+            # that was not sent, until the full timeout expired.
             raise NotConnectedError("Not connected")
         payload = json.dumps(cmd)
         async with self._lock:
-            # Re-read under the lock: `_on_disconnected` clears `_ble_client`,
-            # so the check above can be stale by the time the writes happen --
-            # every `await` between chunks is a window. Bound once so a drop
-            # mid-payload surfaces as bleak's own error on a dead client
-            # rather than `AttributeError` on `None`.
+            # Read the client again while the code holds the lock.
+            # `_on_disconnected` clears `_ble_client`, so the check above can be
+            # old when the writes occur. The client can change at each `await`
+            # between chunks. Keep the client in a local variable. Then, if the
+            # connection closes during the payload, bleak raises its own error.
+            # If not, the code raises `AttributeError` on `None`.
             client = self._ble_client
             if client is None:
                 raise NotConnectedError("Not connected")
@@ -245,25 +250,25 @@ class BleConnection(Transport):
             return
         resp_len = _decode_len(data)
         if resp_len > MAX_RPC_RESPONSE_SIZE:
-            # The length is whatever the notification said, so a corrupt one
-            # sends this loop after gigabytes that will never arrive. Reading
-            # them would take hours of real GATT round trips, all of it while
-            # holding the lock a send needs, so abandon the reply instead.
-            # The caller times out, which is what already happens whenever a
-            # reply goes missing.
+            # The length comes from the notification. If the notification is
+            # bad, this loop would try to read gigabytes that will not arrive.
+            # That would take hours of GATT reads, and the code would hold the
+            # lock that a send needs. Thus, the code stops and ignores the
+            # reply. The caller gets a timeout, as it does when a reply is
+            # missing.
             _LOGGER.warning(
                 "Ignoring implausible RPC response length: %d bytes", resp_len
             )
             return
         resp = bytearray()
         async with self._lock:
-            # Re-read under the lock, as in `_send_prepared_command`: a
-            # disconnect between chunks clears `_ble_client`, and this
-            # callback runs inside bleak's notification dispatch, where an
-            # `AttributeError` surfaces as an unhandled-task traceback
-            # rather than reaching any caller. A `return` matches the
-            # truncated-response handling below; `_on_disconnected`
-            # separately fails the commands in flight.
+            # Read the client again while the code holds the lock, as in
+            # `_send_prepared_command`. A disconnect between chunks clears
+            # `_ble_client`. This callback runs in the bleak notification
+            # handler. There, an `AttributeError` shows as an unhandled task
+            # traceback, and no caller gets it. The `return` is the same as
+            # for a short response below. `_on_disconnected` fails the
+            # commands that wait for replies.
             client = self._ble_client
             if client is None:
                 return
@@ -271,9 +276,9 @@ class BleConnection(Transport):
                 try:
                     chunk = await client.read_gatt_char(CHAR_RPC_DATA)
                 except BleakError:
-                    # The connection dropped mid-reply. Abandoning it matches
-                    # the truncated-response handling below; the caller's
-                    # command is failed by `_on_disconnected`.
+                    # The connection closed during the reply. Ignore the reply,
+                    # as for a short response below. `_on_disconnected` fails
+                    # the command of the caller.
                     _LOGGER.warning(
                         "Abandoning RPC response after a disconnect: "
                         "got %d of %d bytes",
@@ -282,10 +287,10 @@ class BleConnection(Transport):
                     )
                     return
                 if not chunk:
-                    # Nothing left to read, but the announced length says
-                    # otherwise. Without this the loop spins on an empty read
-                    # forever -- and never awaits anything that suspends, so
-                    # no other task on the loop runs again.
+                    # There is no more data, but the length says that there
+                    # is more. Without this check, the loop reads empty data
+                    # forever. It never waits, so no other task on the loop
+                    # can run.
                     _LOGGER.warning(
                         "Abandoning truncated RPC response: got %d of %d bytes",
                         len(resp),
@@ -301,15 +306,15 @@ class BleConnection(Transport):
         self, unused_char: BleakGATTCharacteristic, data: bytearray
     ):
         _LOGGER.debug("Debug log received: %s", data)
-        # Split off the head and an optional trailing "[len]" rather than on
-        # every space: a virtual data payload is JSON, and any string value in
-        # it with a space in it would otherwise either be dropped or parsed as
-        # the length. Both are reachable through `set_virtual_data`, since the
-        # grill echoes back what was written.
+        # Split off only the first word and an optional "[len]" at the end.
+        # Do not split at each space. A virtual data payload is JSON. If a
+        # string value in it contains a space, the code would lose part of it,
+        # or read it as the length. Both can occur through `set_virtual_data`,
+        # because the grill sends back the data that was written.
         head, _, rest = data.decode("utf-8").strip().partition(" ")
         payload = rest.strip()
         if not payload:
-            # Unknown payload; ignore.
+            # The payload is unknown. Ignore it.
             return
         if payload.endswith("]"):
             body, _, tail = payload.rpartition("[")
@@ -317,7 +322,7 @@ class BleConnection(Transport):
                 payload = body.strip()
                 checksum = int(tail[:-1])
                 if len(payload) != checksum:
-                    # Bad payload; ignore.
+                    # The payload is not valid. Ignore it.
                     _LOGGER.debug(
                         "Ignoring message with bad checksum (%d != %d)",
                         len(payload),
@@ -333,11 +338,10 @@ class BleConnection(Transport):
                     temperatures_payload = payload
             await self._state_callback(status_payload, temperatures_payload)
         elif head == "<==PBD:" and self._vdata_callback:
-            # Handed over as the text the firmware printed, not parsed. The
-            # websocket transport receives virtual data already decoded, as a
-            # member of a status frame, so `PitBoss._on_vdata_received` accepts
-            # both and parses only when it is handed a string. Decoding here
-            # too would leave that with nothing to distinguish the two.
+            # Send the text that the firmware printed. Do not parse it. The
+            # WebSocket transport gets virtual data that is already decoded, as
+            # part of a status message. `PitBoss._on_vdata_received` accepts the
+            # two types, and parses only a string.
             await self._vdata_callback(payload)
 
 

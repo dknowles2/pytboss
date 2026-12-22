@@ -1,15 +1,16 @@
-"""Build realistic grill state for tests.
+"""Makes realistic grill state for tests.
 
-Consumers of this library otherwise test against hand-written state
-dictionaries. That is fast and precise about the consumer's own reasoning,
-and blind to this library: a renamed key, a dropped field, or a board that
-never reported one in the first place looks identical to everything working
-until a user says otherwise.
+Without this module, code that uses this library tests with state dicts that
+people write manually. These tests are fast, and they test the logic of the
+caller well. But they do not test this library. If a key gets a new name, if
+a field is removed, or if a board never sends a field, the tests still pass.
+Nobody knows about the problem until a user reports it.
 
-The helpers here synthesize a wire frame for a specific grill and hand it to
-that board's own parsing routine, so the state that comes back is what the
-library would really produce -- the same vendor JavaScript, the same
-per-board field set, the same conversions. Nothing here fakes a parse.
+The functions here make a message for a specific grill, in the format that the
+grill sends. Then they give it to the parsing code of that board. Thus, the
+state that comes back is the same state that the library makes from a real
+grill: the same vendor JavaScript, the same fields for each board, and the
+same unit changes. The functions do not imitate the parsing.
 
     >>> from pytboss import grills, testing
     >>> grill = grills.get_grill("PBV4PS2")
@@ -17,14 +18,14 @@ per-board field set, the same conversions. Nothing here fakes a parse.
     >>> state["grillTemp"]
     275
 
-Frames are synthesized, not captured: the field *values* are ours, the
-layout and the decoding are the board's. A board that reads a field at an
-offset the vendor got wrong will produce the wrong value here too, which is
-the point -- see `DROPPED_STATUS_FIELDS` for the ones where that is known
-and handled.
+The messages are made by this module. They are not recorded from a grill.
+The field *values* come from this module. The layout and the decoding come
+from the board. If a board reads a field at an incorrect position, the value
+here is also incorrect. That is intended. See `DROPPED_STATUS_FIELDS` for
+the known errors and how the library handles them.
 
-This module is part of the public API and is safe to import from a test
-suite. It is not imported by the library at runtime.
+This module is part of the public API. You can import it in your tests. The
+library does not import it at runtime.
 """
 
 from __future__ import annotations
@@ -48,10 +49,10 @@ __all__ = [
 
 
 def encode_temperature(value: int) -> str:
-    """A temperature as the boards carry it: one decimal digit per byte.
+    """Encodes a temperature as the boards send it: one decimal digit in each byte.
 
-    161 becomes "010601". Three digits, so the range the wire can express is
-    0-999; 960 is the boards' own no-reading sentinel and decodes to None.
+    161 becomes "010601". There are three digits, so the range is 0-999. The
+    boards use 960 to mean "no value", and the parser changes it to None.
     """
     if not 0 <= value <= 999:
         raise ValueError(f"temperature {value} does not fit in three digits")
@@ -59,17 +60,17 @@ def encode_temperature(value: int) -> str:
 
 
 def encode_flag(value: bool) -> str:
-    """A boolean as the boards carry it, in one byte."""
+    """Encodes a boolean as the boards send it, in one byte."""
     return "01" if value else "00"
 
 
 class _Frame:
-    """A hex payload assembled in field order.
+    """A hex payload, with the fields in order.
 
-    Positional: the routines read fixed offsets, so a field skipped without
-    reserving its bytes shifts everything after it. Fields are therefore
-    added in the order the board expects, and only when that board's frame
-    carries them.
+    The order is important. The parsing code reads each field at a fixed
+    position. If a field is missing and its bytes are not kept, all the
+    fields after it move. Thus, the code adds the fields in the order that
+    the board expects, and only when the message of that board has them.
     """
 
     def __init__(self, prefix: str) -> None:
@@ -90,16 +91,19 @@ class _Frame:
 
 
 def _carries(js: str | None, field: str) -> bool:
-    """Whether a routine's frame reserves bytes for `field`.
+    """Returns True if the message for this code has bytes for `field`.
 
-    Deliberately asks the raw source rather than the live code. A field the
-    vendor commented out of the returned object is still *read* from the
-    frame, so its bytes are still there -- treating it as absent would build
-    a frame that is short, and every offset after it would be wrong.
+    This function reads all the source code, also the code that is commented
+    out. This is intentional. If the vendor commented out a field in the
+    returned object, the code still *reads* the field from the message. Thus,
+    its bytes are still in the message. If this function ignored the field,
+    the message would be too short, and all the positions after it would be
+    incorrect.
 
-    `ControlBoard.emits` answers the other question, which is whether the
-    parsed result will contain the field. The two differ, and both are
-    needed: one to lay the frame out, the other to know what to expect back.
+    `ControlBoard.emits` answers a different question: if the parsed result
+    will contain the field. The two answers are different, and both are
+    necessary. One gives the layout of the message. The other tells you what
+    the result will contain.
     """
     return bool(js) and field in js  # type: ignore[operator]
 
@@ -108,10 +112,11 @@ def _live(js: str | None) -> str:
     return re.sub(r"//.*", "", re.sub(r"/\*.*?\*/", "", js or "", flags=re.DOTALL))
 
 
-# Field order of the status (FE0B) frame, as `(field, default, conditional)`.
-# A bool default is a one-byte flag, an int a three-byte temperature, a str
-# raw bytes. Conditional fields are the ones some boards' routines do not
-# read at all, and whose bytes those frames therefore do not reserve.
+# The order of the fields in the status (FE0B) message, as
+# `(field, default, conditional)`. A bool default is a one-byte flag. An int
+# default is a three-byte temperature. A str default is raw bytes.
+# Conditional fields are fields that the code of some boards does not read.
+# The messages of those boards do not have bytes for them.
 _STATUS_LAYOUT: tuple[tuple[str, object, bool], ...] = (
     ("p1Target", 191, False),
     ("p2Target", 192, True),
@@ -138,8 +143,9 @@ _STATUS_LAYOUT: tuple[tuple[str, object, bool], ...] = (
     ("lightState", False, False),
     ("primeState", False, True),
     ("isFahrenheit", True, False),
-    # One byte, not a three-digit temperature: the recipe clock
-    # follows it, and encoding it wide shifts all of it.
+    # One byte, not a three-digit temperature. The recipe clock
+    # comes after it. If this field had three bytes, all of the
+    # clock would move.
     ("recipeStep", "01", False),
 )
 
@@ -177,24 +183,25 @@ def _build(
     unknown = set(values) - {field for field, _, _ in layout}
     if unknown:
         raise ValueError(f"not fields of the {prefix} frame: {sorted(unknown)}")
-    # Which source answers "does the frame carry this" differs by reply, and
-    # getting it wrong shifts every offset after the field. The status frame
-    # reserves bytes for fields the vendor commented out of the returned
-    # object -- they are still read -- so it asks the raw routine. The
-    # temperatures frame does not, so it asks live code only.
+    # To find if the message has a field, each reply uses a different source.
+    # If the code uses the wrong source, all positions after the field move.
+    # The status message has bytes for fields that the vendor commented out of
+    # the returned object, because the code still reads them. Thus, it uses
+    # all the source code. The temperatures message does not have these bytes,
+    # so it uses only the code that is not commented out.
     source = js if prefix == "FE0B" else _live(js)
     frame = _Frame(prefix)
     for field, default, conditional in layout:
         if conditional and not (
             _carries(source, field)
-            # A field this board is known to read from bytes that do not hold
-            # it. The frame reserves none for it, which is what makes the
-            # rest of the reply line up.
+            # This board reads this field from the wrong bytes. The message
+            # has no bytes for it. Thus, the other fields of the reply are at
+            # the correct positions.
             and field not in dropped
         ):
             continue
         frame.add(field, _encode(field, values.get(field, default)))
-    # The recipe clock is three separate bytes rather than a temperature.
+    # The recipe clock is three separate bytes, not a temperature.
     if prefix == "FE0B":
         for part, default in (("recipeHours", "04"), ("recipeMinutes", "0C")):
             frame.add(part, default)
@@ -204,11 +211,12 @@ def _build(
 
 
 def status_frame(grill: Grill, **values: object) -> str:
-    """A status (FE0B) payload this grill's board would accept.
+    """Returns a status (FE0B) payload that the board of this grill accepts.
 
-    Values are given in the board's own terms: temperatures as integers,
-    flags as booleans. Fields this board's frame does not carry are left out
-    rather than zero-filled, because the routine reads by offset.
+    Give the values in the format of the board: temperatures as integers, and
+    flags as booleans. If the message of this board does not have a field, the
+    field is not added. Its bytes are not set to zero, because the parsing code
+    reads by position.
     """
     board = grill.control_board
     return _build(
@@ -221,7 +229,7 @@ def status_frame(grill: Grill, **values: object) -> str:
 
 
 def temperatures_frame(grill: Grill, **values: object) -> str:
-    """A temperatures (FE0C) payload this grill's board would accept."""
+    """Returns a temperatures (FE0C) payload that the board of this grill accepts."""
     board = grill.control_board
     return _build(
         board._temperatures_js_func,
@@ -233,22 +241,22 @@ def temperatures_frame(grill: Grill, **values: object) -> str:
 
 
 def build_state(grill: Grill, **values: object) -> StateDict:
-    """The state this grill would report, parsed by its own board routine.
+    """Returns the state that this grill would send, parsed by the code of its board.
 
-    Both frames are synthesized and both are parsed, then folded together
-    the way the API folds a poll -- the boards answer with two independent
-    replies and each carries only part of the picture.
+    The function makes and parses the two messages. Then it combines them, as
+    the API does for a request. The boards send two separate replies, and each
+    reply has only part of the state.
 
-    Any field named in `values` is applied to whichever frames carry it, so
-    a caller can ask for `grillTemp=275` without knowing which reply their
-    board reports it in.
+    The function puts each field in `values` into each message that has that
+    field. Thus, a caller can ask for `grillTemp=275`, and does not have to
+    know which reply of the board has that field.
     """
     every_field = {f for f, _, _ in _STATUS_LAYOUT} | {
         f for f, _, _ in _TEMPERATURES_LAYOUT
     }
-    # Checked up front rather than per frame: a field only one reply carries
-    # is legitimate, so neither frame alone can tell a typo from a field the
-    # other one owns.
+    # Check the names first, not for each message. A field can be in only
+    # one reply. Thus, one message alone cannot tell if a name is a spelling
+    # mistake, or a field of the other message.
     if unknown := set(values) - every_field:
         raise ValueError(f"no frame carries: {sorted(unknown)}")
 

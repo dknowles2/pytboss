@@ -1,9 +1,9 @@
-"""Tests for the grill-definition dump script's fetch and retry behaviour.
+"""Tests for how the dump script gets grill data and tries again after errors.
 
-The vendor API expires or rotates sessions mid-sweep, so these cover what
-happens around a 401 in particular: it has to be recoverable by logging in
-again, but must never be skipped the way a missing ID is, since that would
-commit a catalogue missing whatever the API refused to serve.
+The vendor API ends or changes sessions during a run. Thus, these tests
+check what occurs for a 401. The script must recover with a new login. But
+it must never skip a 401 as it skips a missing ID. If it did, it would
+commit model data that is missing the items that the API refused to send.
 """
 
 from contextlib import AbstractContextManager
@@ -19,13 +19,13 @@ from scripts.dump_grills import API_URL, GrillApi
 
 @pytest.fixture(autouse=True)
 def no_sleep():
-    """Skips the retry backoff so the tests don't wait it out."""
+    """Removes the wait between retries, so that the tests do not wait."""
     with mock.patch("scripts.dump_grills.sleep", AsyncMock()) as sleep:
         yield sleep
 
 
 def grill_response(name: str = "PB1000SP1") -> MagicMock:
-    """A response carrying one grill definition."""
+    """A response with the data for one grill."""
     resp = MagicMock()
     resp.raise_for_status.return_value = None
     resp.json = AsyncMock(
@@ -35,7 +35,7 @@ def grill_response(name: str = "PB1000SP1") -> MagicMock:
 
 
 def error_response(status: int) -> MagicMock:
-    """A response that raises on `raise_for_status`, as aiohttp would."""
+    """A response that raises an error on `raise_for_status`, as aiohttp does."""
     resp = MagicMock()
     resp.raise_for_status.side_effect = ClientResponseError(
         request_info=MagicMock(), history=(), status=status
@@ -44,10 +44,10 @@ def error_response(status: int) -> MagicMock:
 
 
 def make_api(*responses, max_relogins: int = 3) -> tuple[GrillApi, MagicMock]:
-    """Returns an API logged in with `token-0`, answering `responses` in order.
+    """Returns an API that is logged in with `token-0`, and returns `responses` in order.
 
-    Each later login hands back the next token, so a test can tell which
-    headers a given request went out with.
+    Each later login returns the next token. Thus, a test can find the
+    headers that each request used.
     """
     session = MagicMock()
     session.get = AsyncMock(side_effect=list(responses))
@@ -60,7 +60,7 @@ def auth_headers(token: str) -> dict[str, str]:
 
 
 def logins(*tokens: str) -> AbstractContextManager[AsyncMock]:
-    """Patches `async_login` to hand back `tokens` in order."""
+    """Patches `async_login` to return `tokens` in order."""
     return mock.patch(
         "scripts.dump_grills.async_login",
         AsyncMock(side_effect=[auth_headers(t) for t in tokens]),
@@ -82,8 +82,8 @@ async def test_login_then_fetch():
 
 
 async def test_initial_login_failure_is_fatal():
-    # The genuine bad-credentials case: nothing is fetched, and the rejection
-    # is reported rather than retried.
+    # The credentials are really bad. The script gets no data, and reports the
+    # error. It does not try again.
     api, session = make_api(grill_response())
     with (
         mock.patch(
@@ -102,8 +102,8 @@ async def test_401_recovers_after_relogin():
     with logins("token-0", "token-1") as login:
         await api.login()
         assert await api.get_grill_details(1) == {"name": "PB1000SP1"}
-    # Re-logged in once, and the retry went out with the fresh headers rather
-    # than the stale ones that were just rejected.
+    # The script logged in again one time. The retry used the new headers, not
+    # the old headers that the API refused.
     assert login.await_count == 2
     assert sent_headers(session) == [auth_headers("token-0"), auth_headers("token-1")]
 
@@ -115,13 +115,13 @@ async def test_401_relogin_budget_is_bounded():
         with pytest.raises(ClientResponseError) as ex:
             await api.get_grill_details(1)
     assert ex.value.status == 401
-    assert login.await_count == 2  # The initial login, plus the one re-login.
+    assert login.await_count == 2  # The first login, and one new login.
     assert session.get.await_count == 2
 
 
 async def test_401_budget_spans_the_whole_run():
-    # Two IDs, one re-login allowed: the second ID's 401 must not get its own
-    # fresh budget.
+    # Two IDs, and one new login is permitted. The 401 of the second ID must
+    # not get a new count of permitted logins.
     api, _ = make_api(
         error_response(401), grill_response(), error_response(401), max_relogins=1
     )
@@ -140,8 +140,8 @@ async def test_persistent_401_fails_the_run():
         with pytest.raises(ClientResponseError) as ex:
             await api.get_grill_details(1)
     assert ex.value.status == 401
-    # Retried under fresh headers each time, and never returned an empty dict:
-    # a 401 is not skippable the way a 404 is.
+    # Each retry used new headers, and the script never returned an empty dict.
+    # The script cannot skip a 401 as it skips a 404.
     assert session.get.await_count == 3
     assert login.await_count == 3
 
@@ -151,7 +151,7 @@ async def test_404_is_skipped():
     with logins("token-0") as login:
         await api.login()
         assert await api.get_grill_details(1) == {}
-    # Skipped immediately: a gap in the ID space is not retried or re-logged.
+    # Skipped immediately. For a missing ID, there is no retry and no new login.
     session.get.assert_awaited_once()
     login.assert_awaited_once()
 
@@ -179,7 +179,7 @@ async def test_server_error_recovers():
         await api.login()
         assert await api.get_grill_details(1) == {"name": "PB1000SP1"}
     assert session.get.await_count == 2
-    login.assert_awaited_once()  # A 5xx does not prompt a re-login.
+    login.assert_awaited_once()  # A 5xx does not cause a new login.
 
 
 async def test_connection_drop_is_retried():

@@ -12,8 +12,8 @@ from pytboss.wifi import WiFi
 NETWORK = {
     "ssid": "Kitchen",
     "bssid": "12:34:56:78:90:ab",
-    # `auth`, not `authMode`: the RPC service and the JS API name it
-    # differently, and the loader's scan goes through the JS one.
+    # `auth`, not `authMode`. The RPC service and the JS API use different
+    # names, and the loader scan uses the JS API.
     "auth": 3,
     "channel": 6,
     "rssi": -58,
@@ -34,11 +34,11 @@ async def test_scan_returns_the_array_as_sent(mock_conn):
 
 
 async def test_scan_when_the_device_does_not_serve_it(mock_conn):
-    """The real unserved-method answer is mg_rpc's 404 error frame.
+    """For a method that does not exist, the real reply is the mg_rpc 404 error.
 
-    The old version mocked a `None` reply -- a shape the "does not serve
-    it" case cannot produce -- so the docstring's "empty" was certified
-    while the real path raised `RPCError`.
+    The old version used a mock that returned `None`. A device without the
+    method cannot send that reply. Thus, the test agreed with "empty" in the
+    docstring, but the real code raised `RPCError`.
     """
     mock_conn.send_command.side_effect = RPCError("No handler for Wifi.Scan", 404)
     wifi = WiFi(mock_conn)
@@ -46,7 +46,7 @@ async def test_scan_when_the_device_does_not_serve_it(mock_conn):
 
 
 async def test_scan_when_the_device_answers_null(mock_conn):
-    """Must not hand back a non-list, the same trap `RPC.List` had."""
+    """The result must be a list. `RPC.List` had the same problem."""
     mock_conn.send_command.return_value = None
     wifi = WiFi(mock_conn)
     assert await wifi.scan() == []

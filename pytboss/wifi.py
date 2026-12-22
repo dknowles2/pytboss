@@ -7,14 +7,14 @@ from .transport import METHOD_NOT_FOUND_CODE, Transport
 class WiFi:
     """Client library for Mongoose OS WiFi RPCs.
 
-    A Mongoose core service rather than anything Dansons wrote, so none of it
-    appears in the grill application and its shapes come from `Mongoose's own
+    This is a core service of Mongoose. Dansons did not write it, so it is not
+    in the grill application. The data formats come from the `Mongoose
     documentation
     <https://mongoose-os.com/docs/mongoose-os/api/rpc/rpc-service-wifi.md>`_.
 
-    Not to be confused with the loader's own scan --
-    `PitBoss.scan_wifi_networks()` drives `PBL.StartWifiScan`, which Dansons
-    wrote and which reports the same networks under a different field name.
+    This is different from the loader scan. `PitBoss.scan_wifi_networks()`
+    uses `PBL.StartWifiScan`. Dansons wrote that RPC. It gives the same
+    networks, but one field has a different name.
     """
 
     def __init__(self, conn: Transport) -> None:
@@ -25,32 +25,31 @@ class WiFi:
         self._conn = conn
 
     async def scan(self) -> list[dict]:
-        """Returns the WiFi networks the device can see.
+        """Returns the WiFi networks that the device can find.
 
-        A bare array taking no parameters, each entry carrying `ssid`,
-        `bssid`, `auth`, `channel` and `rssi`. Returned as sent rather than
-        remapped, since nothing here has seen a grill answer it.
+        The RPC has no parameters. It returns a list. Each entry has `ssid`,
+        `bssid`, `auth`, `channel` and `rssi`. The code returns the list with no
+        changes, because we did not see a reply from a real grill.
 
-        `auth` is an enum -- 0 open, 1 WEP, 2 WPA-PSK, 3 WPA2-PSK, 4
-        WPA/WPA2-PSK, 5 WPA2-Enterprise. Note it is `auth` here and `authMode`
-        from the loader's `PitBoss.get_wifi_scan_status()`, which goes through
-        Mongoose's JS `Wifi.scan()` instead. Same device, same networks, two
-        spellings.
+        `auth` is a number: 0 is open, 1 is WEP, 2 is WPA-PSK, 3 is WPA2-PSK,
+        4 is WPA/WPA2-PSK, and 5 is WPA2-Enterprise. Here the name is `auth`.
+        In the loader's `PitBoss.get_wifi_scan_status()`, the name is
+        `authMode`, because the loader uses the Mongoose JS function
+        `Wifi.scan()`. The device and the networks are the same, but the field
+        names are different.
 
-        Empty when the device does not serve it -- an empty list reads the
-        same as seeing no networks, so `PitBoss.list_rpcs()` is the way to
-        tell those apart when it matters.
+        Returns an empty list if the device does not have this RPC. This looks
+        the same as no networks. To tell them apart, use `PitBoss.list_rpcs()`.
 
-        Unauthenticated, and a read: it changes nothing about the device's own
-        connection.
+        This call does not need a password. It only reads data. It does not
+        change the connection of the device.
         """
         try:
             result = await self._conn.send_command("Wifi.Scan", {})
         except RPCError as ex:
             if ex.code == METHOD_NOT_FOUND_CODE:
-                # The documented empty. Without this, "the device does not
-                # serve it" raised instead of answering what the docstring
-                # promises.
+                # Return an empty list, as the docstring says. Before this
+                # fix, a device without this RPC raised an error.
                 return []
             raise
         return result if isinstance(result, list) else []

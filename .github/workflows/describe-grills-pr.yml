@@ -1,14 +1,16 @@
 name: Describe grills.json PR
 
-# Replaces the description of a pull request that touches grills.json with a
-# semantic diff written by Claude: what changed, for which models, and whether
-# pytboss cares. The refresh workflow calls this after opening its pull request;
-# dispatch it by hand to describe another one. Whatever the description said
-# before is overwritten.
+# Replaces the description of a pull request that changes grills.json with a
+# summary that Claude writes. The summary tells what changed, for which models,
+# and if the change is important for pytboss. The update workflow calls this
+# workflow after it opens its pull request. To describe a different pull
+# request, start this workflow manually. This workflow replaces the old
+# description.
 #
-# This is deliberately not triggered by `pull_request`: the refresh pull
-# requests come from dknowles-bot's fork, so that event gets no secrets, and
-# `pull_request_target` would hand them to everybody else's forks too.
+# The `pull_request` event does not start this workflow, on purpose. The
+# update pull requests come from the fork of dknowles-bot, so that event gets
+# no secrets. `pull_request_target` would also give the secrets to the forks
+# of all other users.
 
 on:
   workflow_call:
@@ -33,8 +35,8 @@ env:
   PYTHON_VERSION: "3.12"
 
 jobs:
-  # Claude only ever runs here, where the token is read-only. The text it
-  # returns is the sole thing that reaches the job that can write.
+  # Claude runs only here, where the token can only read. Only the text that
+  # Claude returns goes to the job that can write.
   analyze:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -44,8 +46,9 @@ jobs:
       result: ${{ steps.claude.outputs.structured_output }}
 
     steps:
-      # Always the default branch, never the pull request: its grills.json is
-      # read as data below, and none of its code is checked out.
+      # Always use the default branch, never the pull request. The steps below
+      # read the grills.json of the pull request as data, and do not check out
+      # any of its code.
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -73,8 +76,8 @@ jobs:
 
           git show "$BASE_SHA:pytboss/grills.json" >"$RUNNER_TEMP/old.json"
           git show "$HEAD_SHA:pytboss/grills.json" >"$RUNNER_TEMP/new.json"
-          # Counting models from a raw diff thousands of lines long is the part
-          # a language model gets wrong, so do the counting here.
+          # A language model makes mistakes when it counts models in a raw diff
+          # with thousands of lines. Thus, this step counts them.
           python -m scripts.grills_diff --fields \
             "$RUNNER_TEMP/old.json" "$RUNNER_TEMP/new.json" >grills-diff.md
           cat grills-diff.md
@@ -124,7 +127,7 @@ jobs:
             Do not speculate about the vendor's intent, pad a small change, add
             a title, or say who wrote it. Use GitHub markdown and stay under
             300 words, not counting lists of names.
-          # No Bash, no writes, and reads are confined to the checkout.
+          # No Bash, no writes, and reads only in the checkout.
           claude_args: |
             --model sonnet
             --max-turns 30
@@ -132,8 +135,8 @@ jobs:
             --tools "Read,Grep,Glob"
             --json-schema '{"type":"object","properties":{"markdown":{"type":"string","minLength":1}},"required":["markdown"],"additionalProperties":false}'
 
-      # The action hides Claude's output, including the reason a run failed.
-      # Print only the final result message, which is where API errors land.
+      # The action hides the output of Claude, also the reason that a run
+      # failed. Print only the final result message, which contains API errors.
       - name: Explain the failure
         if: failure() && steps.claude.outcome == 'failure'
         run: |
