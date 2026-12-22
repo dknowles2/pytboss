@@ -1,12 +1,13 @@
-"""Probe a grill's local Mongoose OS RPC endpoint over HTTP.
+"""Tests the local Mongoose OS RPC endpoint of a grill, over HTTP.
 
-Tests the hypothesis in https://github.com/dknowles2/pytboss/issues/505: that
-the ESP32 firmware serves the same RPC interface at `http://<grill-ip>/rpc`
-that pytboss currently reaches through the Dansons websocket, and that the
-existing command mappings and status decoders work against it unchanged.
+This script tests the idea in https://github.com/dknowles2/pytboss/issues/505.
+The idea is that the ESP32 firmware accepts the same RPCs at
+`http://<grill-ip>/rpc` that pytboss sends through the Dansons WebSocket, and
+that the current command mappings and status decoders work with no changes.
 
-Read-only by default. Nothing here changes the grill's configuration or its
-state unless you pass `--send-command`, which is gated behind a confirmation.
+By default, the script only reads data. It does not change the configuration
+or the state of the grill, unless you give `--send-command`. That option asks
+you to confirm first.
 
 Usage::
 
@@ -15,20 +16,20 @@ Usage::
     uv run python -m scripts.probe_local_rpc 192.168.1.50 --model PBV4PS2 \
         --password hunter2
 
-What the stages tell you:
+What each stage tells you:
 
-1. **Reachability** -- whether anything answers on port 80 at all. The issue
-   notes this may be board- or firmware-specific, so a refusal here is a
-   result, not a failure of the script.
-2. **RPC.List** -- the decisive one. If the `PB.*` methods are present, the
-   local endpoint exposes the same namespace as the websocket rather than a
-   subset.
-3. **Sys.GetInfo / Config.Get** -- what board and firmware answered, so a
-   negative result from someone else's grill can be compared against yours.
-4. **PB.GetState decoded by pytboss** -- the actual claim. The raw frames are
-   run through `ControlBoard.parse_status` / `parse_temperatures`, the same
-   code the websocket transport feeds. Readable values out the other end mean
-   a local transport is a wiring exercise rather than a protocol one.
+1. **Connection**: if something replies on port 80. The issue says that this
+   can change with the board or the firmware. Thus, if the grill refuses the
+   connection, that is a result. It is not a failure of the script.
+2. **RPC.List**: the most important stage. If the `PB.*` methods are in the
+   list, the local endpoint has all the methods of the WebSocket, not only
+   some of them.
+3. **Sys.GetInfo / Config.Get**: the board and firmware that replied. Then
+   you can compare a negative result from a different grill with your grill.
+4. **PB.GetState decoded by pytboss**: the main test. The script gives the
+   raw messages to `ControlBoard.parse_status` and `parse_temperatures`. The
+   WebSocket transport uses the same code. If the values are correct, a local
+   transport only has to connect the parts. It does not need a new protocol.
 """
 
 import argparse
@@ -49,12 +50,12 @@ from pytboss.transport import Transport
 
 _LOGGER = logging.getLogger("probe_local_rpc")
 
-# Config subtrees are dumped verbatim, and a grill's config holds the wifi
-# credentials of whoever runs this. Blank anything whose key looks secret
-# before it reaches a terminal or a pasted bug report.
+# The script prints config sections with no changes, and the config of a
+# grill contains the WiFi credentials of the user. Remove each value whose
+# key looks secret, before it goes to a terminal or into a bug report.
 _SECRET_KEY = re.compile(r"pass|psk|secret|token|_key$|^key$|cert", re.IGNORECASE)
 
-# Methods worth reporting on individually: the ones pytboss actually uses.
+# The methods to report one at a time: the methods that pytboss uses.
 _METHODS_PYTBOSS_USES = (
     "PB.GetState",
     "PB.SendMCUCommand",
@@ -69,12 +70,13 @@ _METHODS_PYTBOSS_USES = (
 
 
 class LocalRpcConnection(Transport):
-    """Transport that speaks Mongoose OS RPC over plain HTTP.
+    """Transport that sends Mongoose OS RPCs over plain HTTP.
 
-    HTTP is strictly request/response, so unlike the BLE and websocket
-    transports there is no push channel: `subscribe_state()` will never fire.
-    Polling `get_state()` is the only way to see state, which is why
-    #516 (folding the reply into the cache) matters for this transport.
+    With HTTP, the grill only replies to requests. Thus, the grill cannot send
+    updates, as it does with the BLE and WebSocket transports.
+    `subscribe_state()` never calls its callback. The only way to get the state
+    is to call `get_state()` at regular intervals. For this reason, #516 (which
+    puts the reply into the stored state) is important for this transport.
     """
 
     def __init__(
@@ -106,14 +108,14 @@ class LocalRpcConnection(Transport):
         _LOGGER.debug("--> %s", cmd)
         async with self._session.post(self._url, json=cmd) as resp:
             resp.raise_for_status()
-            # Mongoose does not always set a JSON content type.
+            # Mongoose does not always set the JSON content type.
             payload = await resp.json(content_type=None)
         _LOGGER.debug("<-- %s", payload)
         if not isinstance(payload, dict):
             raise RPCError(f"Expected a JSON object, got {type(payload).__name__}")
-        # An HTTP reply belongs to the request that produced it, whatever id
-        # the firmware chose to echo. Coerce it so a mismatch surfaces as a
-        # note rather than as a mysterious timeout.
+        # An HTTP reply is always for the request that caused it, whatever ID
+        # the firmware sent back. Set the ID to the request ID, so that a
+        # different ID shows as a note, not as a timeout with no reason.
         if payload.get("id") != cmd["id"]:
             _LOGGER.debug("Reply id %r != request id %r", payload.get("id"), cmd["id"])
             payload["id"] = cmd["id"]
@@ -121,7 +123,7 @@ class LocalRpcConnection(Transport):
 
 
 def _redact(value: Any) -> Any:
-    """Blank anything that looks like a credential, preserving shape."""
+    """Removes each value that looks like a credential, and keeps the structure."""
     if isinstance(value, dict):
         out = {}
         for k, v in value.items():
@@ -149,12 +151,12 @@ def _dump(value: Any) -> None:
 
 
 async def _call(conn: Transport, method: str, params: dict | None = None) -> Any:
-    """Send one RPC, returning the result or raising."""
+    """Sends one RPC, and returns the result or raises an error."""
     return await conn.send_command(method, params or {})
 
 
 async def _try(conn: Transport, method: str, params: dict | None = None) -> Any | None:
-    """Send one RPC, reporting rather than raising on failure."""
+    """Sends one RPC. If it fails, reports the failure and does not raise an error."""
     try:
         result = await _call(conn, method, params)
     except RPCError as ex:
@@ -170,7 +172,7 @@ async def _try(conn: Transport, method: str, params: dict | None = None) -> Any 
 
 
 def _guess_boards(device_id: str | None) -> list[str]:
-    """Control boards whose prefix matches the device id, if any."""
+    """Returns the control boards with a prefix that matches the device ID."""
     if not device_id:
         return []
     prefix = device_id.split("-")[0].strip().upper()
@@ -184,7 +186,7 @@ def _guess_boards(device_id: str | None) -> list[str]:
 
 
 def _find_device_id(sys_info: Any, config: Any) -> str | None:
-    """Dig the grill's own identifier out of whatever answered."""
+    """Finds the ID of the grill in the replies."""
     for source, path in (
         (config, ("device", "id")),
         (sys_info, ("id",)),
@@ -202,7 +204,7 @@ def _find_device_id(sys_info: Any, config: Any) -> str | None:
 
 
 async def _probe_raw(conn: Transport, show_config: bool) -> dict[str, Any]:
-    """Stage 1: unauthenticated pokes that need no grill model."""
+    """Stage 1: simple requests that need no password and no grill model."""
     findings: dict[str, Any] = {}
 
     _section("RPC.List -- which methods does the local endpoint expose?")
@@ -280,7 +282,7 @@ async def _probe_raw(conn: Transport, show_config: bool) -> dict[str, Any]:
 
 
 def _decode_raw(model: str, state: dict[str, Any]) -> None:
-    """Run raw frames through pytboss's own parsers."""
+    """Gives the raw messages to the pytboss parsers."""
     try:
         spec = grills.get_grill(model)
     except InvalidGrill as ex:
@@ -311,7 +313,7 @@ def _decode_raw(model: str, state: dict[str, Any]) -> None:
 async def _probe_with_model(
     host: str, model: str, password: str, timeout: float, board: str | None
 ) -> None:
-    """Stage 2: drive the real PitBoss API over the local transport."""
+    """Stage 2: uses the real PitBoss API over the local transport."""
     _section(f"pytboss end-to-end as model {model}")
     conn = LocalRpcConnection(host, timeout=timeout)
     boss = api.PitBoss(conn, model, password, control_board=board)
@@ -404,18 +406,19 @@ async def _send_mcu_command(
 
 
 def _control_board_prefixes() -> frozenset[str]:
-    """Every board name in the definitions, for matching BLE local names.
+    """Returns all board names in the model data, to compare with BLE local names.
 
-    Read from the packaged JSON rather than `get_grills()`: that yields each
-    model once, which drops the boards that only appear on shadow variants --
-    `PBL2`, `PBVA` and `PBX1` today, and `PBL2` is the one most worth finding.
+    The function reads the JSON file in the package, not `get_grills()`.
+    `get_grills()` gives each model one time. Thus, it does not include the
+    boards that occur only on the second entries of a model (now `PBL2`, `PBVA`
+    and `PBX1`). `PBL2` is the most important board to find.
     """
     raw = json.loads(resources.files("pytboss").joinpath("grills.json").read_text())
     return frozenset(raw["control_boards"])
 
 
 async def _find_ble_device(name_hint: str, timeout: float) -> Any:
-    """Scan for a grill advertising a known control board prefix."""
+    """Scans for a grill that sends a known control board prefix."""
     from bleak import BleakScanner
 
     prefixes = _control_board_prefixes()
@@ -453,11 +456,11 @@ async def _find_ble_device(name_hint: str, timeout: float) -> Any:
 
 
 async def _probe_over_ble(args: argparse.Namespace) -> int:
-    """Ask the grill over BLE whether it *could* serve RPC over HTTP.
+    """Asks the grill over BLE if it *can* accept RPCs over HTTP.
 
-    A closed port says nothing about why. This distinguishes the two answers
-    that matter for the issue: the HTTP service exists in this firmware but is
-    switched off, or it is not in the build at all.
+    A closed port does not tell you why it is closed. This function finds which
+    of the two important answers is correct: the firmware has the HTTP service
+    but it is off, or the firmware does not have the HTTP service.
     """
     from pytboss.ble import BleConnection
 

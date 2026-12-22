@@ -19,11 +19,11 @@ class FileSystem:
         self._conn = conn
 
     async def get_file_list(self) -> RPCResult:
-        """Lists files present on the device's filesystem."""
+        """Lists the files on the filesystem of the device."""
         return await self._conn.send_command("FS.List", {})
 
     async def get_file_content(self, filename: str) -> str:
-        """Reads and returns the full text content of a file on the device.
+        """Reads all the text in a file on the device, and returns it.
 
         :param filename: Path of the file to read.
         """
@@ -38,20 +38,23 @@ class FileSystem:
             )
             chunk = b64decode(resp.get("data", ""))
             if not chunk:
-                # Nothing came back, so nothing more will: reading on would
-                # ask for the same offset forever when `left` disagrees.
+                # The device sent no data, so it will not send more. If the code
+                # continued, it would request the same offset forever when `left`
+                # is not zero.
                 break
             content += chunk
-            # Advanced by what arrived rather than by what was asked for. A
-            # device answering with less -- the reply is bounded by the RPC
-            # frame size, which is configurable and smaller than this on some
-            # units -- would otherwise leave a hole in the middle of the file
-            # and the read would report success.
+            # Increase the offset by the size of the data that arrived, not
+            # by the size that the code requested. The device can send less
+            # data, because the RPC message size limits the reply. This limit
+            # is configurable, and on some devices it is smaller than the
+            # requested size. If the code used the requested size, data
+            # would be missing from the middle of the file, and the read
+            # would not show an error.
             offset += len(chunk)
             if resp.get("left") == 0:
                 break
-        # Decoded once, whole: a multi-byte character split across a chunk
-        # boundary is not valid UTF-8 on its own.
+        # Decode all the data at one time. If a multi-byte character is
+        # split between two chunks, each part is not valid UTF-8.
         return content.decode("utf-8")
 
     async def set_file_content(
@@ -59,20 +62,19 @@ class FileSystem:
     ) -> RPCResult:
         """Writes content to a file on the device.
 
-        `data` is base64-encoded before it is sent, which is what the RPC
-        expects: the device describes the parameter as `%V` -- Mongoose's
-        format specifier for base64-encoded binary -- rather than the `%Q` it
-        uses for the plain string alongside it::
+        The code encodes `data` as base64 before it sends it, because the RPC
+        needs base64. The device gives the type of the parameter as `%V`. In
+        Mongoose, `%V` means binary data encoded as base64. The plain string
+        parameter uses `%Q`::
 
             FS.Put  {filename: %Q, offset: %ld, data: %V, append: %B}
 
-        which is the same encoding `get_file_content()` decodes on the way
-        back.
+        `get_file_content()` decodes the same encoding when it reads a file.
 
         :param filename: Path of the file to write.
-        :param data: Content to write. Text is encoded as UTF-8.
-        :param append: If True, appends to the existing file instead of
-            overwriting it.
+        :param data: The content to write. Text is encoded as UTF-8.
+        :param append: If True, adds the data to the end of the file. If
+            False, replaces the file.
         """
         raw = data.encode("utf-8") if isinstance(data, str) else data
         return await self._conn.send_command(
@@ -87,7 +89,7 @@ class FileSystem:
     async def rename_file(self, src: str, dst: str) -> RPCResult:
         """Renames a file on the device.
 
-        :param src: Existing filename.
+        :param src: The current filename.
         :param dst: New filename.
         """
         return await self._conn.send_command("FS.Rename", {"src": src, "dst": dst})

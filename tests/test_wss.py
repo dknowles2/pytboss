@@ -42,7 +42,7 @@ async def fake_server(
             while True:
                 payload = await state_payloads.get()
                 if isinstance(payload, str):
-                    # A raw frame, for exercising malformed payloads.
+                    # A raw message, to test bad payloads.
                     await ws.send_str(payload)
                 else:
                     await ws.send_json(payload)
@@ -91,10 +91,10 @@ class MockCallback(Event):
 
 @fixture
 async def session() -> AsyncGenerator[ClientSession, None]:
-    # Closed here rather than left to whoever takes it: `conn` happens to
-    # close it with `async with`, so a test taking `session` alone leaked
-    # one, and an "Unclosed client session" on every run is how a real leak
-    # goes unnoticed later.
+    # Close the session here. Do not let the test close it. `conn` closes it
+    # with `async with`, but a test that uses only `session` left it open.
+    # If each run shows "Unclosed client session", nobody will see a real
+    # session that stays open later.
     async with ClientSession() as client_session:
         yield client_session
 
@@ -212,10 +212,10 @@ async def test_command_wrong_app_id(
     conn.set_state_callback(state_callback)
     conn.set_vdata_callback(vdata_callback)
     async with conn:
-        # Initiate the command, but don't await so we can send payloads first.
+        # Start the command, but do not await it, so that we can send payloads first.
         cmd_co = conn.send_command("cmd", {}, timeout=1)
-        # Send a bad payload on the state queue. The client receives all payloads
-        # in the same loop, so the distinction is irrelevant here.
+        # Send a bad payload on the state queue. The client gets all payloads in
+        # the same loop, so the queue is not important here.
         await state_payloads.put(
             {"app_id": "_WRONG_app_id_", "id": 1, "result": "_WRONG_result_"}
         )
@@ -223,7 +223,7 @@ async def test_command_wrong_app_id(
         await command_payloads.put(
             {"app_id": "_app_id_", "id": 1, "result": "_result_"}
         )
-        # With all the payloads queued, we can now await.
+        # All the payloads are in the queue, so we can await now.
         assert "_result_" == await cmd_co
 
     state_callback.assert_not_awaited()
@@ -246,12 +246,12 @@ async def test_malformed_payload_does_not_kill_the_stream(
 async def test_a_frame_of_the_wrong_shape_does_not_kill_the_stream(
     conn: wss.WebSocketConnection, state_payloads: Queue
 ) -> None:
-    """Valid JSON, but `status` is not the list the firmware documents.
+    """The JSON is valid, but `status` is not the list that the firmware documents.
 
-    The malformed-payload guard above only covers text that will not parse.
-    This one parses and then blows up inside the handler -- `len()` on an
-    int -- which is a different `except`, and without it one odd push from
-    the relay would take the socket down until the next reconnect.
+    The check for bad payloads above covers only text that does not parse.
+    This text parses, and then causes an error in the handler (`len()` on an
+    int). A different `except` catches it. Without it, one unusual update
+    from the server would close the socket until the next reconnect.
     """
     state_callback = MockCallback(1)
     conn.set_state_callback(state_callback)
@@ -281,11 +281,11 @@ async def test_state_callback_may_send_commands(
     conn: wss.WebSocketConnection,
     state_payloads: Queue,
 ) -> None:
-    """The receive loop must not hold the send lock while dispatching.
+    """The receive loop must not hold the send lock while it calls the callbacks.
 
-    The send must go through rather than deadlock the stream. (Awaiting a
-    full round trip from a callback works too, now that callbacks run on
-    their own task -- pinned separately below.)
+    The send must complete, and must not cause a deadlock. (A callback can
+    also await a full request and reply, because callbacks now run in their
+    own task. A different test below checks this.)
     """
     done = Event()
 
@@ -307,11 +307,11 @@ async def test_send_when_the_socket_is_gone_raises_not_connected(
 ) -> None:
     async with conn:
         sock = conn._sock
-        # Simulate the subscribe loop having dropped the socket.
+        # Make it look as if the subscribe loop closed the socket.
         conn._sock = None
         with raises(NotConnectedError):
             await conn.send_command("cmd", {}, timeout=1)
-        conn._sock = sock  # so disconnect() can close it cleanly
+        conn._sock = sock  # So that disconnect() can close it correctly.
 
 
 async def test_disconnect_does_not_wait_out_the_backoff(
@@ -321,12 +321,12 @@ async def test_disconnect_does_not_wait_out_the_backoff(
         conn = make_conn(fake_server, session)
         await conn.connect()
         assert conn._sock is not None
-        # Make the server unreachable so the subscribe loop enters a backoff
-        # sleep after the socket drops.
+        # Make the server unavailable, so that the subscribe loop waits before
+        # a reconnect after the socket closes.
         with patch.object(conn, "_ws_connect", side_effect=GrillUnavailable("gone")):
             await conn._sock.close()
-            await sleep(0.2)  # let the loop reach the backoff wait
-            # The first backoff is 1.0s; disconnect() must not wait it out.
+            await sleep(0.2)  # Let the loop start its wait.
+            # The first wait is 1.0 s. disconnect() must not wait for it.
             async with timeout(0.5):
                 await conn.disconnect()
 
@@ -350,15 +350,16 @@ async def test_external_session_not_closed():
 
 
 async def test_status_no_state_callback(conn: wss.WebSocketConnection) -> None:
-    # No state callback registered; the payload should be silently ignored.
+    # No state callback is registered. The code must ignore the payload with
+    # no error.
     await conn._handle_message({"status": ["state"]})
 
 
 async def deliver_queued_callbacks(conn: wss.WebSocketConnection) -> None:
-    """Run the dispatcher over whatever `_handle_message` queued.
+    """Runs the dispatcher on the items that `_handle_message` put in the queue.
 
-    Direct `_handle_message` tests have no running dispatch task; callbacks
-    are delivered from one, not from the read loop.
+    Tests that call `_handle_message` directly have no dispatch task. The
+    dispatch task calls the callbacks, not the read loop.
     """
     task = create_task(conn._dispatch_callbacks())
     try:
@@ -372,11 +373,11 @@ async def deliver_queued_callbacks(conn: wss.WebSocketConnection) -> None:
 async def test_vdata_arrives_on_the_status_push(
     conn: wss.WebSocketConnection,
 ) -> None:
-    """The shape the firmware actually sends.
+    """The format that the firmware really sends.
 
-    `sendWSStatus` builds one object and attaches virtual data to it, so
-    `data` rides along with `status` rather than arriving on a frame of its
-    own -- and the state callback still has to run for the same payload.
+    `sendWSStatus` makes one object and adds the virtual data to it. Thus,
+    `data` comes with `status`. It does not have its own message. The state
+    callback must also run for the same payload.
     """
     vdata_callback = AsyncMock()
     state_callback = AsyncMock()
@@ -393,7 +394,7 @@ async def test_vdata_arrives_on_the_status_push(
 
 
 async def test_status_push_without_vdata(conn: wss.WebSocketConnection) -> None:
-    """`data` is attached only when there is something to send."""
+    """The firmware adds `data` only when there is data to send."""
     vdata_callback = AsyncMock()
     conn.set_vdata_callback(vdata_callback)
     conn.set_state_callback(AsyncMock())
@@ -406,7 +407,8 @@ async def test_status_push_without_vdata(conn: wss.WebSocketConnection) -> None:
 async def test_vdata_with_no_callback_registered(
     conn: wss.WebSocketConnection,
 ) -> None:
-    # No vdata callback; the state half of the payload must still be handled.
+    # No vdata callback. The code must still handle the state part of the
+    # payload.
     state_callback = AsyncMock()
     conn.set_state_callback(state_callback)
     await conn._handle_message({"status": ["FE0B00"], "data": {"p1T": 165}})
@@ -415,11 +417,11 @@ async def test_vdata_with_no_callback_registered(
 
 
 async def test_internal_session_closed():
-    """An owned session is closed and released on disconnect.
+    """On disconnect, the code closes the session that it made, and removes it.
 
-    It is now created by `connect()` rather than by the constructor, so a
-    transport that was never connected has none to close -- and building one
-    no longer leaves an aiohttp session behind for the caller to clean up.
+    Now `connect()` makes the session, not the constructor. Thus, a transport
+    that never connected has no session to close. Also, when you make a
+    transport, it does not make an aiohttp session that the caller must close.
     """
     conn = wss.WebSocketConnection("_grill_id_")
     assert conn._session is None
@@ -433,10 +435,11 @@ async def test_internal_session_closed():
 
 
 async def test_the_transport_is_reusable_after_disconnect(fake_server: TestServer):
-    """A transport that has been disconnected can be connected again.
+    """You can connect a transport again after a disconnect.
 
-    `disconnect()` used to close a session the constructor had built and
-    never rebuild it, so a second `connect()` failed on a closed session.
+    Before, `disconnect()` closed the session that the constructor made, and
+    the code did not make it again. Thus, a second `connect()` failed on a
+    closed session.
     """
     async with fake_server:
         conn = wss.WebSocketConnection(
@@ -452,7 +455,7 @@ async def test_the_transport_is_reusable_after_disconnect(fake_server: TestServe
 
 
 async def test_a_closed_caller_session_is_reported(fake_server: TestServer):
-    """A session the caller owns is theirs to manage; we do not rebuild it."""
+    """The caller manages a session that the caller gave. The code does not make it again."""
     async with fake_server:
         session = ClientSession()
         conn = wss.WebSocketConnection(
@@ -470,7 +473,7 @@ async def test_a_closed_caller_session_is_reported(fake_server: TestServer):
 async def test_connecting_twice_does_not_strand_the_first_task(
     fake_server: TestServer,
 ):
-    """The second `connect()` used to overwrite `_subscribe_task`."""
+    """Before, the second `connect()` replaced `_subscribe_task`."""
     async with fake_server:
         conn = wss.WebSocketConnection(
             "_grill_id_", base_url=str(fake_server.make_url("")), app_id="_app_id_"
@@ -487,10 +490,10 @@ async def test_connecting_twice_does_not_strand_the_first_task(
 
 
 async def test_disconnect_clears_the_subscribed_flag(fake_server: TestServer):
-    """The flag means "the loop is reading", and after a disconnect it is not.
+    """The flag means "the loop reads data". After a disconnect, the loop does not read.
 
-    Left set, the next `connect()` returns from its wait before the new
-    subscribe task has started reading.
+    If the flag stays set, the next `connect()` returns before the new
+    subscribe task starts to read.
     """
     async with fake_server:
         conn = wss.WebSocketConnection(
@@ -507,11 +510,12 @@ async def test_disconnect_clears_the_subscribed_flag(fake_server: TestServer):
 async def test_concurrent_connects_leave_one_live_socket(
     session: ClientSession,
 ) -> None:
-    """Both callers pass the wind-down check while the task is still None.
+    """Two callers both pass the check while the task is still None.
 
-    Unserialized, both open a socket and the second assignment orphans the
-    first along with its task, so `disconnect()` can no longer reach it and
-    the session to the relay stays open for the life of the process.
+    Without the lock, both open a socket, and the second socket replaces the
+    first. The first socket and its task stay open with no reference. Thus,
+    `disconnect()` cannot find them, and the session to the server stays open
+    until the process stops.
     """
     sockets: list[WebSocketResponse] = []
 
@@ -536,7 +540,7 @@ async def test_concurrent_connects_leave_one_live_socket(
 async def test_disconnect_does_not_wait_out_a_handshake(
     session: ClientSession,
 ) -> None:
-    """`ws_connect` is the one await neither flag reaches."""
+    """`ws_connect` is the only await that the flags cannot stop."""
     conn = wss.WebSocketConnection("_grill_id_", session=session)
     started = Event()
 
@@ -554,9 +558,9 @@ async def test_disconnect_does_not_wait_out_a_handshake(
     started_stopping = time.monotonic()
     async with timeout(5):
         await conn.disconnect()
-    # Asserted on the clock, not only by the timeout above: a version that
-    # waits out the handshake absorbs that timeout and returns normally, so
-    # the bound alone cannot tell the two apart.
+    # Check the time, not only the timeout above. Code that waits for the
+    # handshake to complete also stops at that timeout and returns normally.
+    # Thus, the timeout alone cannot show the difference.
     assert time.monotonic() - started_stopping < 1
     assert conn.is_connected() is False
 
@@ -564,18 +568,19 @@ async def test_disconnect_does_not_wait_out_a_handshake(
 async def test_a_handshake_that_beats_the_wind_down_is_not_served(
     session: ClientSession,
 ) -> None:
-    """The cancel usually wins the race, but it does not have to.
+    """Usually the cancel occurs first, but this is not always true.
 
-    Driven directly rather than raced: the loop is entered with the stop
-    already asked for, which is the state the losing cancel leaves behind.
+    The test sets the state directly, and does not run the two at the same
+    time. The loop starts with the stop already requested. This is the state
+    after a cancel that occurred too late.
     """
     conn = wss.WebSocketConnection("_grill_id_", session=session)
     sock = AsyncMock()
     sock.closed = False
 
     async def hands_over_a_socket_after_the_stop():
-        # The order arrives mid-handshake and the cancel loses the race, so
-        # the loop is handed a live socket it was told not to want.
+        # The stop request arrives during the handshake, and the cancel occurs
+        # too late. Thus, the loop gets an open socket, but it must not use it.
         conn._keep_running = False
         return sock
 
@@ -592,11 +597,11 @@ async def test_a_handshake_that_beats_the_wind_down_is_not_served(
 async def test_stopping_from_a_dispatched_callback_says_so(
     session: ClientSession,
 ) -> None:
-    """Awaiting the subscribe task from inside itself never returns.
+    """If the subscribe task awaits itself, it never returns.
 
-    asyncio raises here on its own, but only once the await is attempted and
-    with a message about a task awaiting itself. Naming the actual mistake
-    saves the reader working back to it.
+    asyncio raises an error here itself, but only when the await starts, and
+    the message says that a task awaits itself. Our message gives the real
+    mistake, so the reader does not have to find it.
     """
     conn = wss.WebSocketConnection("_grill_id_", session=session)
     conn._subscribe_task = asyncio.current_task()
@@ -608,14 +613,15 @@ async def test_stopping_from_a_dispatched_callback_says_so(
 async def test_disconnect_still_fails_commands_in_flight(
     conn: wss.WebSocketConnection,
 ) -> None:
-    """The reason the subscribe task is awaited rather than cancelled.
+    """The reason that the code awaits the subscribe task, and does not cancel it.
 
-    Cancelling it would skip `_fail_pending_commands()` below the read loop,
-    and every in-flight command would wait out its whole timeout instead.
+    If the code cancelled it, `_fail_pending_commands()` after the read loop
+    would not run. Then each command that waits for a reply would wait for
+    its full timeout.
     """
     async with conn:
         task = create_task(conn.send_command("PB.GetState", {}, timeout=30))
-        await sleep(0.1)  # let it reach the wire
+        await sleep(0.1)  # Let the command be sent.
         await conn.disconnect()
         async with timeout(3):
             with raises(NotConnectedError):
@@ -625,12 +631,12 @@ async def test_disconnect_still_fails_commands_in_flight(
 async def test_a_cancellation_we_did_not_ask_for_is_not_swallowed(
     session: ClientSession,
 ) -> None:
-    """`_keep_running` cannot say who cancelled.
+    """`_keep_running` cannot show which code cancelled the task.
 
-    The wind-down clears it before cancelling, so during a disconnect it
-    reads False whoever delivered the cancellation -- and a caller's timeout
-    landing in that window would be turned into a clean return, telling
-    someone who asked for a bound that everything went fine.
+    The stop code clears it before it cancels the task. Thus, during a
+    disconnect it is False, whatever code cancelled. If a timeout of the
+    caller occurred at that time, the code would return normally. The caller
+    asked for a timeout, but would get a result that shows no problem.
     """
     conn = wss.WebSocketConnection("_grill_id_", session=session)
     started = Event()
@@ -646,8 +652,8 @@ async def test_a_cancellation_we_did_not_ask_for_is_not_swallowed(
     task = conn._loop.create_task(conn._subscribe())
     await started.wait()
 
-    # A wind-down has flipped the flag, but the cancellation below is not
-    # the one it delivers.
+    # The stop code changed the flag, but the stop code did not send the
+    # cancel below.
     conn._keep_running = False
     task.cancel()
 
@@ -659,11 +665,11 @@ async def test_an_outside_disconnect_is_not_blocked_by_a_parked_callback(
     conn: wss.WebSocketConnection,
     state_payloads: Queue,
 ) -> None:
-    """A slow subscriber must not hold up `disconnect()`.
+    """A slow subscriber must not stop `disconnect()`.
 
-    Callbacks run on the dispatch task, not the read loop, so the wind-down
-    no longer waits behind user code: the subscribe task ends promptly and
-    the parked callback is cancelled with the dispatch task.
+    The callbacks run in the dispatch task, not in the read loop. Thus, the
+    stop code does not wait for user code. The subscribe task stops quickly,
+    and the code cancels the waiting callback with the dispatch task.
     """
     in_callback = Event()
 
@@ -671,7 +677,7 @@ async def test_an_outside_disconnect_is_not_blocked_by_a_parked_callback(
         status_payload: str | None, temperatures_payload: str | None = None
     ) -> None:
         in_callback.set()
-        await sleep(3600)  # a subscriber that never comes back
+        await sleep(3600)  # A subscriber that never returns.
 
     conn.set_state_callback(on_state)
     await conn.connect()
@@ -687,11 +693,11 @@ async def test_a_callback_calling_disconnect_is_told_no(
     conn: wss.WebSocketConnection,
     state_payloads: Queue,
 ) -> None:
-    """The reentrancy guard covers the dispatch task too.
+    """The check for calls from inside a callback also covers the dispatch task.
 
-    `disconnect()` cancels the dispatch task during wind-down; from inside a
-    callback that is a lifecycle call cancelling its own caller, so it is
-    refused the same way it is from the read loop.
+    `disconnect()` cancels the dispatch task when it stops. From inside a
+    callback, that call would cancel its own caller. Thus, the code refuses
+    it, as it does from the read loop.
     """
     callback_saw: list[BaseException] = []
     done = Event()
@@ -716,7 +722,7 @@ async def test_a_callback_calling_disconnect_is_told_no(
     assert len(callback_saw) == 1
     with raises(RuntimeError, match="Cannot stop this transport"):
         raise callback_saw[0]
-    await conn.disconnect()  # from outside, it works as ever
+    await conn.disconnect()  # From outside a callback, it works as usual.
 
 
 @patch.object(wss.WebSocketConnection, "_backoff_wait")
@@ -724,19 +730,19 @@ async def test_reconnect_survives_the_grill_vanishing_from_the_network(
     mock_wait: AsyncMock,
     conn: wss.WebSocketConnection,
 ) -> None:
-    """An unreachable relay raises `ClientConnectorError`, not a handshake error.
+    """A server that is not available raises `ClientConnectorError`, not a handshake error.
 
-    Mapping only `WSServerHandshakeError` let the common case -- the network
-    going away entirely -- escape the reconnect loop's
-    `except GrillUnavailable` and end the automatic reconnection this class
-    promises, silently.
+    Before, the code changed only `WSServerHandshakeError`. Thus, in the
+    usual case (the network stops fully), `except GrillUnavailable` in the
+    reconnect loop did not catch the error. This stopped the automatic
+    reconnect that this class must do, and there was no message.
     """
     await conn.connect()
     task = conn._subscribe_task
     assert task is not None
 
-    # The grill drops off the network: the stream ends, and every reconnect
-    # now targets a port nothing is listening on.
+    # The grill leaves the network. The stream ends, and each reconnect now
+    # goes to a port where nothing replies.
     conn._url = "ws://127.0.0.1:9/to/_grill_id_"
     assert conn._sock is not None
     await conn._sock.close()
@@ -751,18 +757,18 @@ async def test_reconnect_survives_the_grill_vanishing_from_the_network(
         if task.done() and task.exception()
         else "reconnect loop ended"
     )
-    assert mock_wait.await_count >= 2  # it is genuinely retrying
+    assert mock_wait.await_count >= 2  # It really tries again.
     await conn.disconnect()
 
 
 async def test_a_dead_subscribe_task_does_not_poison_disconnect(
     fake_server: TestServer,
 ) -> None:
-    """`disconnect()` must complete even when the subscribe task has died.
+    """`disconnect()` must complete also when the subscribe task failed.
 
-    Re-raising the dead task's error made every later `disconnect()` fail
-    the same way, forever, and the owned session below the await was never
-    closed.
+    Before, the code raised the error of the failed task again. Thus, all
+    later calls to `disconnect()` failed in the same way, and the code never
+    closed its session after the await.
     """
     async with fake_server:
         conn = make_conn(fake_server, session=None)
@@ -772,7 +778,7 @@ async def test_a_dead_subscribe_task_does_not_poison_disconnect(
         owned_session = conn._session
         assert owned_session is not None
 
-        # An error the reconnect mapping cannot anticipate kills the task.
+        # An error that the reconnect code does not expect stops the task.
         with patch.object(
             conn, "_ws_connect", AsyncMock(side_effect=RuntimeError("boom"))
         ):
@@ -786,19 +792,21 @@ async def test_a_dead_subscribe_task_does_not_poison_disconnect(
 
         assert conn._subscribe_task is None
         assert owned_session.closed
-        await conn.disconnect()  # and a second call stays clean
+        await conn.disconnect()  # A second call also has no error.
 
 
 async def test_a_temperatures_only_push_reaches_the_callback_as_temperatures(
     conn: wss.WebSocketConnection, state_payloads: Queue
 ) -> None:
-    """The status array is built conditionally; `["FE0C..."]` is producible.
+    """The firmware adds items to the status array only in some conditions, so `["FE0C..."]` can occur.
 
-    `sendMCUCommand` blanks both frames on every command and they refill one
-    packet at a time, so a push right after a user-issued command can carry
-    only the temperatures frame. Positional unpacking handed it over as the
-    *status* payload, where every board's status routine requires an FE0B
-    prefix and returns nothing -- the temperatures were silently dropped.
+    `sendMCUCommand` clears the two messages at each command, and the
+    firmware sets them again one packet at a time. Thus, an update just
+    after a user sends a command can contain only the temperatures message.
+    Before, the code used the position in the array, and gave it as the
+    *status* payload. The status code of all boards needs the FE0B prefix,
+    and returns nothing for other data. Thus, the temperatures were lost
+    with no error.
     """
     temps_frame = "FE0C0107000105"
     state_callback = MockCallback(2)
@@ -810,32 +818,32 @@ async def test_a_temperatures_only_push_reaches_the_callback_as_temperatures(
             await state_callback.wait()
     state_callback.assert_has_awaits(
         [
-            call(None, temps_frame),  # routed by its own prefix
-            call("FE0B00", temps_frame),  # the two-frame case is untouched
+            call(None, temps_frame),  # Sorted by its own prefix.
+            call("FE0B00", temps_frame),  # The case with two messages does not change.
         ]
     )
 
 
 async def test_a_failed_connect_does_not_leak_the_owned_session() -> None:
-    """`http.connect()` rolls back on failure; this one left its session open.
+    """`http.connect()` cleans up after a failure. This one left its session open.
 
-    A config flow constructing a fresh transport per attempt leaked one
-    `ClientSession` per retry, each printing aiohttp's "Unclosed client
-    session" when abandoned.
+    A config flow that makes a new transport for each attempt left one
+    `ClientSession` open for each retry. aiohttp showed "Unclosed client
+    session" for each one.
     """
     conn = wss.WebSocketConnection("_grill_id_", base_url="ws://127.0.0.1:9")
     with raises(GrillUnavailable):
         await conn.connect()
-    assert conn._session is None  # closed and released, not leaked
+    assert conn._session is None  # Closed and removed. It did not stay open.
 
 
 async def test_disconnect_interrupts_a_connect_stuck_in_its_handshake() -> None:
-    """`connect()` holds the lifecycle lock across its handshake.
+    """`connect()` holds the lifecycle lock during its handshake.
 
-    The reconnect loop's handshake was made cancellable, but `connect()`'s
-    own was not -- and `disconnect()` blocks on the lock `connect()` is
-    holding, so it waited out aiohttp's session timeout (minutes) behind a
-    handshake to a host that never answers.
+    The handshake of the reconnect loop could be cancelled, but the
+    handshake of `connect()` could not. `disconnect()` waits for the lock
+    that `connect()` holds. Thus, it waited for the full aiohttp session
+    timeout (some minutes), for a handshake to a host that never replies.
     """
     conn = wss.WebSocketConnection("_grill_id_", base_url="ws://127.0.0.1:9")
     hang = Event()
@@ -846,7 +854,7 @@ async def test_disconnect_interrupts_a_connect_stuck_in_its_handshake() -> None:
 
     with patch.object(conn, "_ws_connect", hung_handshake):
         connect_task = create_task(conn.connect())
-        await sleep(0.1)  # let it take the lock and park in the handshake
+        await sleep(0.1)  # Let it get the lock and wait in the handshake.
 
         async with timeout(3):
             await conn.disconnect()
@@ -862,12 +870,13 @@ async def test_a_callback_can_await_a_full_round_trip(
     state_payloads: Queue,
     command_payloads: Queue,
 ) -> None:
-    """An RPC issued from a state callback must complete, promptly.
+    """An RPC that a state callback sends must complete quickly.
 
-    Callbacks used to be awaited by the read loop itself, so a callback
-    awaiting a command waited on a reply that only the loop it was blocking
-    could deliver: the command burned its whole timeout with the answer
-    sitting unread in the socket, and every state update queued behind it.
+    Before, the read loop awaited the callbacks itself. Thus, a callback that
+    awaited a command waited for a reply that only the read loop could give,
+    but the read loop waited for the callback. The command waited for its
+    full timeout while the reply stayed in the socket, and all state updates
+    waited after it.
     """
     import time
 
@@ -892,27 +901,27 @@ async def test_a_callback_can_await_a_full_round_trip(
             await done.wait()
 
     assert outcome["result"] == "pong"
-    assert outcome["elapsed"] < 2  # answered, not waited out
+    assert outcome["elapsed"] < 2  # It got a reply. It did not wait for the timeout.
 
 
 async def test_a_cancel_that_never_landed_does_not_mark_the_next_one(
     conn: wss.WebSocketConnection,
 ) -> None:
-    """The reconnect loop's `finally` must clear `_handshake_cancelled`.
+    """The `finally` of the reconnect loop must clear `_handshake_cancelled`.
 
-    The flag means "the cancellation about to arrive is ours". A cancel
-    that loses its race -- the handshake finishing first -- leaves no
-    cancellation to consume it; left set, the *next*, caller-owned
-    cancellation would read as ours and be swallowed, losing a shutdown.
-    Found as a mutation survivor: removing the reset passed the suite.
+    The flag means "this code started the next cancel". If the handshake
+    completes before the cancel, no cancel occurs to clear the flag. If the
+    flag stays set, the code thinks that the *next* cancel (from the caller)
+    came from this code, and ignores it. Then a shutdown is lost. A mutation
+    test found this: without the reset, all tests passed.
     """
     await conn.connect()
 
-    # A cancel that never landed.
+    # A cancel that did not occur.
     conn._handshake_cancelled = True
 
-    # The stream ends; the loop reconnects, and the handshake it runs on
-    # the way back up must reset the flag in its finally.
+    # The stream ends. The loop reconnects, and the handshake of the
+    # reconnect must clear the flag in its finally.
     assert conn._sock is not None
     await conn._sock.close()
     async with timeout(5):
@@ -926,16 +935,16 @@ async def test_a_cancel_that_never_landed_does_not_mark_the_next_one(
 async def test_disconnect_survives_an_externally_cancelled_subscribe_task(
     fake_server: TestServer,
 ) -> None:
-    """An outside cancellation of the subscribe task must not break disconnect().
+    """A cancel of the subscribe task from other code must not break disconnect().
 
-    A shutdown sweep or a test harness can cancel the subscribe task from
-    outside. Awaiting a cancelled task re-raises `CancelledError`, which
-    `except Exception` does not catch -- so it escaped `disconnect()` into a
-    caller that never asked to be cancelled, left the owned session open,
-    and orphaned the dispatch task.
+    A shutdown or a test harness can cancel the subscribe task. If the code
+    awaits a cancelled task, `CancelledError` occurs again, and
+    `except Exception` does not catch it. Before, the error went from
+    `disconnect()` to a caller that did not ask for a cancel. Also, the
+    session stayed open, and the dispatch task continued with no reference.
     """
     async with fake_server:
-        conn = make_conn(fake_server, session=None)  # owned session
+        conn = make_conn(fake_server, session=None)  # The transport makes the session.
         await conn.connect()
         owned = conn._session
         assert owned is not None
@@ -946,30 +955,30 @@ async def test_disconnect_survives_an_externally_cancelled_subscribe_task(
         with raises(asyncio.CancelledError):
             await sub
 
-        # A normal disconnect from a caller that is NOT being cancelled.
+        # A normal disconnect from a caller that is NOT cancelled.
         async with timeout(3):
             await conn.disconnect()
 
-        assert owned.closed  # not leaked
-        assert disp.done()  # not orphaned
+        assert owned.closed  # The session did not stay open.
+        assert disp.done()  # The dispatch task stopped.
         assert conn._subscribe_task is None
 
 
 async def test_a_cancellation_aimed_at_the_caller_is_still_honoured(
     fake_server: TestServer,
 ) -> None:
-    """The dead-task catch must not swallow a cancellation of our own task.
+    """The catch for a failed task must not ignore a cancel of our own task.
 
-    If the task running `disconnect()` is itself cancelled while awaiting the
-    wind-down, that cancellation has to propagate -- only the subscribe
-    task's *own* cancellation is absorbed.
+    If the task that runs `disconnect()` is cancelled while it waits for the
+    stop, the code must raise that cancel. The code ignores only a cancel of
+    the *subscribe task*.
     """
     async with fake_server:
         conn = make_conn(fake_server, session=None)
         await conn.connect()
 
-        # A subscribe task that never returns from the await, so the
-        # disconnect parks on it and we can cancel the disconnect itself.
+        # A subscribe task that never returns from the await. Thus, the
+        # disconnect waits for it, and we can cancel the disconnect.
         never = asyncio.Event()
 
         async def hang() -> None:
@@ -979,10 +988,10 @@ async def test_a_cancellation_aimed_at_the_caller_is_still_honoured(
         conn._subscribe_task = hang_task
 
         stopper = asyncio.create_task(conn.disconnect())
-        await sleep(0.1)  # let it reach `await self._subscribe_task`
+        await sleep(0.1)  # Let it get to `await self._subscribe_task`.
         stopper.cancel()
         with raises(asyncio.CancelledError):
-            await stopper  # the caller's cancellation propagated, not swallowed
+            await stopper  # The cancel of the caller was raised, not ignored.
 
         never.set()
         hang_task.cancel()

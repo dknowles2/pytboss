@@ -1,8 +1,9 @@
-"""Shared RPC-over-futures request/response machinery for transports.
+"""Shared request and response code for all transports.
 
-Concrete transports (`pytboss.ble.BleConnection`, `pytboss.wss.WebSocketConnection`)
-subclass `Transport` and implement the connection-specific details; this
-module handles matching outgoing commands to their responses via futures.
+Each transport (for example, `pytboss.ble.BleConnection` and
+`pytboss.wss.WebSocketConnection`) is a subclass of `Transport`, and has the
+code for its type of connection. This module uses futures to match each
+command that the code sends to its response.
 """
 
 import asyncio
@@ -17,11 +18,11 @@ from mypy_extensions import DefaultNamedArg
 from .exceptions import NotConnectedError, RPCError, Unauthorized
 
 DEFAULT_TIMEOUT = 30.0
-"""Seconds to wait for a reply before giving up."""
+"""The number of seconds to wait for a reply before the code stops."""
 
 
 class RawStateCallback(Protocol):
-    """Callback invoked by a `Transport` with raw, unparsed state payloads."""
+    """A callback that a `Transport` calls with raw state payloads that are not parsed."""
 
     async def __call__(
         self, status_payload: str | None, temperatures_payload: str | None = None
@@ -29,47 +30,47 @@ class RawStateCallback(Protocol):
 
 
 RawVDataCallback = Callable[[str | dict], Awaitable[None]]
-"""Callback invoked by a `Transport` with a raw, unparsed VData payload."""
+"""A callback that a `Transport` calls with a raw VData payload that is not parsed."""
 
 RPCResult = dict[Any, Any] | list[Any] | None
-"""The `result` of an RPC reply: an object, an array, or nothing.
+"""The `result` of an RPC reply: an object, a list, or nothing.
 
-Arrays are not hypothetical -- `RPC.List` answers with one. See
-`Transport.send_command` for why all three are needed.
+Lists are real: `RPC.List` returns one. See `Transport.send_command` for
+the reason that all three types are necessary.
 """
 
 SendCommandFn = Callable[
     [str, dict[Any, Any], DefaultNamedArg(float | None, "timeout")],
     Awaitable[RPCResult],
 ]
-"""Signature shared by `Transport.send_command` and `send_command_without_answer`."""
+"""The signature of `Transport.send_command` and `send_command_without_answer`."""
 
 
 def as_dict(result: RPCResult) -> dict[Any, Any]:
-    """Narrow an RPC reply to the object a caller expects, or an empty one.
+    """Returns the RPC reply if it is a dict. If not, returns an empty dict.
 
-    Written as a type guard rather than `result or {}` because the latter
-    passes a list straight through while telling the checker it is a dict --
-    which is how `RPC.List`'s array went unnoticed when this type was first
-    narrowed.
+    Use this function, not `result or {}`. `result or {}` returns a list with
+    no change, but the type checker thinks that it is a dict. Because of this,
+    nobody saw that `RPC.List` returns a list when this type was first made
+    more specific.
     """
     return result if isinstance(result, dict) else {}
 
 
 UNAUTHORIZED_CODE = 401
-"""The code the firmware answers with when the password is wrong or missing."""
+"""The error code that the firmware sends when the password is incorrect or missing."""
 
 METHOD_NOT_FOUND_CODE = 404
-"""The code mg_rpc answers with for a method the device does not serve.
+"""The error code that mg_rpc sends for a method that the device does not have.
 
-Verified against a live grill: an unknown method is answered with
-``{"code": 404, "message": "No handler for <name>"}``, while a *failing*
-served method answers with a different code -- so "not served" is
-distinguishable from "went wrong"."""
+We checked this on a real grill. For an unknown method, the reply is
+``{"code": 404, "message": "No handler for <name>"}``. A method that exists
+but *fails* sends a different code. Thus, you can tell "the method does not
+exist" from "the method failed"."""
 
 
 def _rpc_error(error: dict) -> RPCError:
-    """Build the exception for an error payload from the device."""
+    """Makes the exception for an error payload from the device."""
     message = error.get("message", "Unknown error")
     code = error.get("code")
     if code == UNAUTHORIZED_CODE:
@@ -78,8 +79,8 @@ def _rpc_error(error: dict) -> RPCError:
 
 
 class Transport(ABC):
-    """Abstract base class implementing the RPC request/response protocol
-    shared by all connection types."""
+    """Abstract base class with the RPC request and response protocol that all
+    connection types use."""
 
     def __init__(self, loop: AbstractEventLoop | None = None) -> None:
         self._lock = Lock()
@@ -113,11 +114,11 @@ class Transport(ABC):
 
     @abstractmethod
     async def disconnect(self) -> None:
-        """Stop the connection to the device."""
+        """Stops the connection to the device."""
 
     @abstractmethod
     def is_connected(self) -> bool:
-        """Whether there is an active connection to the device."""
+        """Returns True if the connection to the device is open."""
 
     @abstractmethod
     async def _send_prepared_command(self, cmd: dict) -> None: ...
@@ -125,32 +126,34 @@ class Transport(ABC):
     async def send_command(
         self, method: str, params: dict, *, timeout: float | None = DEFAULT_TIMEOUT
     ) -> RPCResult:
-        """Sends a comand to the device.
+        """Sends a command to the device.
 
-        Returns the reply's `result`, whatever JSON value that is:
+        Returns the `result` of the reply. This can be any JSON value:
 
-        * `None` for handlers that return nothing. Every vendor firmware
-          image resolves the setter RPCs (`PB.SendMCUCommand`,
-          `PB.SetVirtualData`, ...) with `null`.
-        * an object for the `PB.*` getters the grill's own app registers.
-        * an **array** for some of Mongoose's core RPCs -- `RPC.List` answers
-          with a bare list of method names, confirmed on a PB1600PS1, and
-          `FS.List` is documented to answer with one too.
+        * `None` for handlers that return nothing. All vendor firmware
+          versions return `null` for the RPCs that set values
+          (`PB.SendMCUCommand`, `PB.SetVirtualData`, and others).
+        * An object for the `PB.*` RPCs that the grill app registers to read
+          values.
+        * A **list** for some core Mongoose RPCs. `RPC.List` returns a list of
+          method names (we saw this on a PB1600PS1). The documentation says
+          that `FS.List` also returns a list.
 
-        That last case is why this is not simply `dict | None`. The `PB.*`
-        handlers are modelled in `fake_firmware/init.js` and were audited when
-        this type was first narrowed; Mongoose's own services are not modelled
-        there, so they were not. Narrow with `as_dict()` rather than `or {}`:
-        the first is a type guard the checker can see, the second silently
-        passes a list through.
+        Because of the last case, the type is not only `dict | None`. The
+        `PB.*` handlers are in `fake_firmware/init.js`, and we examined them
+        when this type was first made more specific. The core Mongoose
+        services are not in that file, so we did not examine them. Use
+        `as_dict()`, not `or {}`. The type checker understands `as_dict()`.
+        `or {}` returns a list with no change and no error.
 
         :param method: The method to call.
         :param params: Parameters to send with the command.
-        :param timeout: Timeout for the call. Pass `None` to wait forever.
+        :param timeout: Timeout for the call. Use `None` to wait forever.
         :raise pytboss.exceptions.RPCError: If the device returns an error response.
-        :raise pytboss.exceptions.Unauthorized: If the device rejects the
-            password. This is an `RPCError`, so catching that still works.
-        :raise TimeoutError: If `timeout` elapses before a response is received.
+        :raise pytboss.exceptions.Unauthorized: If the device refuses the
+            password. This is an `RPCError`, so code that catches `RPCError`
+            also catches it.
+        :raise TimeoutError: If `timeout` expires before the response arrives.
         """
         cmd = await self._prepare_command(method, params)
         future = self._loop.create_future()
@@ -161,20 +164,21 @@ class Transport(ABC):
                 await self._send_prepared_command(cmd)
                 return await future
         finally:
-            # A reply that never arrives would otherwise leave its future
-            # behind forever.
+            # If the reply does not arrive, the future would stay in the
+            # dict forever. Remove it.
             async with self._lock:
                 self._rpc_futures.pop(cmd["id"], None)
 
     async def _fail_pending_commands(self, ex: Exception | None = None) -> None:
-        """Fail commands still waiting for a reply that can no longer arrive.
+        """Fails the commands that wait for a reply that cannot arrive now.
 
-        A subclass calls this wherever it notices the link has gone -- usually
-        its receive loop rather than `disconnect()`, since a drop is not
-        normally an explicit disconnect. Without it, a caller waits out the
-        full `timeout` for a reply the device can no longer send.
+        A subclass calls this when it finds that the connection closed. This
+        is usually in its receive loop, not in `disconnect()`, because a
+        connection that closes is usually not a disconnect that the code
+        started. Without this call, a caller waits for the full `timeout` for
+        a reply that the device cannot send.
 
-        :param ex: The exception to fail them with. Defaults to
+        :param ex: The exception for the failed commands. The default is
             `NotConnectedError`.
         """
         async with self._lock:
@@ -187,12 +191,12 @@ class Transport(ABC):
     async def send_command_without_answer(
         self, method: str, params: dict, *, timeout: float | None = None
     ) -> None:
-        """Sends a command to the device and doesn't wait for the response.
+        """Sends a command to the device, and does not wait for the response.
 
         :param method: The method to call.
         :param params: Parameters to send with the command.
         :param timeout: Timeout for the call.
-        :raise TimeoutError: If `timeout` elapses before the command is sent.
+        :raise TimeoutError: If `timeout` expires before the command is sent.
         """
         async with asyncio.timeout(timeout):
             await self._send_prepared_command(
@@ -216,7 +220,8 @@ class Transport(ABC):
             if "error" in payload:
                 future.set_exception(_rpc_error(payload["error"]))
             else:
-                # Mongoose OS omits `result` when a handler returns nothing,
-                # so its absence is a successful empty reply, not an error.
+                # Mongoose OS does not send `result` when a handler returns
+                # nothing. Thus, a reply without `result` is a successful empty
+                # reply, not an error.
                 future.set_result(payload.get("result"))
         return True

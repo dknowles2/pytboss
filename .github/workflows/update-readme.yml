@@ -36,11 +36,11 @@ jobs:
       - name: Run README update script
         run: uv run --no-sync python scripts/update_readme.py
 
-      # The Main ruleset requires a pull request, so this cannot commit to the
-      # default branch directly. Opening one under BOT_PAT rather than
-      # GITHUB_TOKEN also matters: pull requests created with GITHUB_TOKEN do
-      # not trigger further workflows, so build/mypy/ruff would never report
-      # and the required checks could never be satisfied.
+      # The Main ruleset requires a pull request, so this job cannot commit to
+      # the default branch directly. It must open the pull request with
+      # BOT_PAT, not GITHUB_TOKEN. Pull requests from GITHUB_TOKEN do not start
+      # other workflows. Then build, mypy and ruff would never run, and the
+      # required checks could never pass.
       - name: Create PR
         uses: peter-evans/create-pull-request@v8
         with:

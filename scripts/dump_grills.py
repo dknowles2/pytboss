@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Script that dumps all grill specifications as JSON to stdout.
+"""Script that writes all grill specifications as JSON to stdout.
 
-Application credentials should be stored in a file called ".pitboss" in your
-home directory. The format is an INI style like this:
+Put the application credentials in a file with the name ".pitboss" in your
+home directory. Use the INI format, as in this example:
 
 [pitboss]
 username = email@address.com
@@ -30,30 +30,30 @@ _LOGGER = logging.getLogger(__name__)
 
 API_URL = "https://api-prod.dansonscorp.com/api/v1"
 
-# Vendor bookkeeping the library never reads, dropped to keep the checked-in
-# definitions to a manageable size. The timestamps are the bulk of it: they sit
-# on every grill, board and command, and the vendor touches rows without
-# changing anything that affects parsing. `description` is null on all but two
-# grills and three commands, and where it is set it says "N/A" or restates the
-# slug it sits on. The `id` is the vendor's own primary key: this script walks
-# the ID space to fetch grills, but nothing ever reads one back out of the
-# definitions, which are keyed by model name and reference boards by name.
+# Vendor record data that the library does not use. The script removes it, so
+# that the file in the repository stays small. Most of it is timestamps. Each
+# grill, board and command has them, and the vendor changes rows without
+# changes that affect parsing. `description` is null on all grills and
+# commands, except two grills and three commands. Where it is set, it is "N/A"
+# or the same text as the slug. The `id` is the vendor's primary key. This
+# script uses the IDs to get the grills, but no code reads an ID from the
+# file. The file uses the model name as the key, and refers to boards by name.
 _DROPPED_FIELDS = frozenset(
     {"created_at", "updated_at", "deleted_at", "description", "id", "site_id"}
 )
-# The rest is storefront and app-presentation data: how the vendor's own app
-# renders a grill and how its store sells one. None of it describes the grill's
-# protocol, so none of it is reachable through `Grill`, whose `json` attribute
-# is the only thing that ever exposed these.
+# The other fields are store data and app display data: how the vendor's app
+# shows a grill, and how the vendor's store sells it. These fields do not
+# describe the grill protocol. Thus, `Grill` does not have them. Only the
+# `json` attribute of `Grill` had them.
 #
-# `celsius_temp_increment` was dropped here once and should not be again. It is
-# null on all but two grills -- PBV30DS and PBV30DX -- and the reasoning was
-# that where set it merely restates `temp_increment` in celsius. It does not:
-# those two declare 40..150 in steps of 5, where deriving it from the
-# fahrenheit list gives 37..148 at irregular intervals, so the two disagree at
-# nearly every entry. That is presumably why the vendor publishes one at all.
-# ha-pitboss reads it to decide which setpoints the board will honour, so
-# dropping it silently offered those grills values their board ignores.
+# The script removed `celsius_temp_increment` one time. Do not remove it
+# again. It is null on all grills except PBV30DS and PBV30DX. We thought that
+# it was only `temp_increment` in Celsius. That is not correct. Those two
+# grills have 40..150 in steps of 5. If you calculate it from the Fahrenheit
+# list, you get 37..148 at irregular steps, so almost all entries are
+# different. That is probably why the vendor has this field. ha-pitboss uses
+# it to find the setpoints that the board accepts. When the field was
+# removed, ha-pitboss showed values for those grills that their board ignores.
 _DROPPED_GRILL_FIELDS = _DROPPED_FIELDS | {
     "app_layout",
     "control_board_id",
@@ -69,32 +69,31 @@ _DROPPED_GRILL_FIELDS = _DROPPED_FIELDS | {
     "shopify_product_id",
     "sku",
 }
-# Commands are stored inside the board they belong to, so naming it again on
-# every one of them says nothing the position does not. Commands are looked up
-# by slug and nothing reads the human-readable `name`, which is only ever a
-# prettier spelling of the slug beside it.
+# Each command is in its board, so it is not necessary to give the board
+# name again in each command. The code finds commands by slug. No code reads
+# the `name` field, which is only a different spelling of the slug.
 _DROPPED_COMMAND_FIELDS = _DROPPED_FIELDS | {"control_board_id", "name"}
-# A command is built either from a static hexadecimal string or from a JS
-# function, never both, so exactly one of these is null on every command. Which
-# one it is carries the meaning; storing the other as an explicit null does not.
+# The code makes a command from a fixed hexadecimal string or from a JS
+# function, never from both. Thus, on each command, one of these is null. It
+# is important which one is set. It is not necessary to keep the null value.
 _EITHER_OR_COMMAND_FIELDS = ("function", "hexadecimal")
 
 
 def _drop(
     obj: dict[str, Any], fields: frozenset[str], **replace: Any
 ) -> dict[str, Any]:
-    """Copies `obj` without `fields`, applying any `replace` overrides."""
+    """Copies `obj` without `fields`, and uses the values in `replace`."""
     return {k: v for k, v in obj.items() if k not in fields} | replace
 
 
 def _trim_command(command: dict[str, Any]) -> dict[str, Any]:
-    """Returns the form of a control board command that gets written out."""
+    """Returns the control board command in the form that the script writes."""
     unset = {k for k in _EITHER_OR_COMMAND_FIELDS if command.get(k) is None}
     return _drop(command, _DROPPED_COMMAND_FIELDS | unset)
 
 
 def _trim_board(board: dict[str, Any]) -> dict[str, Any]:
-    """Returns the form of a control board that gets written out."""
+    """Returns the control board in the form that the script writes."""
     return _drop(
         board,
         _DROPPED_FIELDS,
@@ -104,25 +103,25 @@ def _trim_board(board: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-# Re-logins allowed across one whole sweep, rather than per request. A stale
-# or rotated session shows up as a sporadic 401 part way through the sweep, and
-# a fresh login recovers it, but an account whose credentials really are
-# rejected must not be allowed to re-login once per ID for 149 IDs.
+# The maximum number of new logins for one full run, not for each request.
+# When a session expires or changes, a 401 can occur during the run. A new
+# login fixes this. But if the credentials are really bad, the script must not
+# log in again for each of the 149 IDs.
 MAX_RELOGINS = 3
 
-# Sent on the login request only. The sweep deliberately does not carry it: it
-# selects the vendor's storefront country, and the definitions this script
-# writes out should not depend on it.
+# The script sends this only with the login request, not with the other
+# requests. This is intentional. It selects the country of the vendor's store,
+# and the data that this script writes must not change with the country.
 _LOGIN_HEADERS = {"x-country": "US"}
 
 
 class GrillApi:
-    """Fetches grill definitions, re-authenticating when a session goes stale.
+    """Gets the grill data, and logs in again when a session expires.
 
-    Auth headers are held here and passed per request rather than baked into
-    the `ClientSession`'s defaults, so a mid-sweep re-login can swap them for
-    fresh ones. Retrying a 401 against the same stale headers would only get
-    another 401.
+    This class keeps the auth headers and sends them with each request. They
+    are not in the default headers of the `ClientSession`. Thus, a new login
+    during the run can replace them. If the script tried a 401 again with the
+    same old headers, it would only get another 401.
     """
 
     def __init__(
@@ -139,26 +138,26 @@ class GrillApi:
         self._headers: dict[str, str] = {}
 
     async def _login(self) -> dict[str, str]:
-        """Authenticates on a session of its own, returning auth headers."""
+        """Logs in on a separate session, and returns the auth headers."""
         async with ClientSession(headers=_LOGIN_HEADERS) as session:
             return await async_login(session, self._username, self._password)
 
     async def login(self) -> None:
-        """Authenticates before the sweep starts.
+        """Logs in before the run starts.
 
-        A failure here is the genuine bad-credentials case and is left to
-        propagate: nothing has been fetched yet, so there is no partial
-        catalogue to protect, and the run should say plainly that the stored
-        credentials were rejected.
+        A failure here means that the credentials are bad. The code does not
+        catch the error. No data was downloaded yet, so there is no partial data
+        to protect. The run must show clearly that the login with the stored
+        credentials failed.
         """
         self._headers = await self._login()
 
     async def _relogin(self) -> bool:
-        """Swaps in fresh auth headers, if the run has re-logins left.
+        """Gets new auth headers, if the run has new logins left.
 
-        Returns False once the budget is spent, which makes the 401 that
-        prompted it fatal. A re-login that is itself rejected raises: the
-        credentials have genuinely stopped working mid-run.
+        Returns False when there are no new logins left. Then the 401 that
+        caused this call stops the run. If the new login fails, it raises an
+        error, because the credentials stopped working during the run.
         """
         if self._relogins_left <= 0:
             _LOGGER.error(
@@ -176,23 +175,22 @@ class GrillApi:
     async def get_grill_details(
         self, grill_id: int, attempts: int = 3
     ) -> dict[str, Any]:
-        """Fetches one grill definition, or an empty dict if the API can't serve it.
+        """Gets the data for one grill. Returns an empty dict if the API cannot send it.
 
-        The ID space has gaps, and the API is inconsistent about how it reports
-        them: most return 404, but some return a persistent 500 (67 and 128 at
-        the time of writing, verified over repeated requests). It also hangs up
-        on the occasional request part way through a full sweep. None of these
-        should abort the whole run, so connection drops and server errors are
-        retried, and an ID that still won't load is skipped like a 404.
+        Some IDs do not exist, and the API does not report them in the same way.
+        Most return 404, but some always return 500 (67 and 128 when this was
+        written, checked with many requests). Also, the API sometimes closes the
+        connection during a full run. These problems must not stop the run. Thus,
+        the code tries again after connection errors and server errors. If an ID
+        still does not load, the code skips it, as for a 404.
 
-        A 401 is retried, but only behind a fresh `async_login()`: the vendor
-        expires or rotates sessions mid-sweep, and a single blip used to cost a
-        whole week's refresh. It is never skipped the way a 404 is -- a 401 the
-        re-login budget can't clear aborts the run, because committing a
-        catalogue that is missing whatever the API refused to serve is worse
-        than refreshing nothing.
+        The code tries a 401 again, but only after a new `async_login()`. The
+        vendor ends or changes sessions during the run. Before, one such error
+        stopped the update for the full week. The code never skips a 401, as it
+        skips a 404. If the 401 continues after the last permitted login, the run
+        stops. A list of models that is missing data is worse than no update.
 
-        Client errors other than 401 and 404 are raised unchanged.
+        The code raises client errors other than 401 and 404 with no change.
         """
         _LOGGER.info("Fetching grill details for grill_id: %s", grill_id)
         for attempt in range(1, attempts + 1):
@@ -256,12 +254,12 @@ async def main():
             except InvalidGrill:
                 break
 
-            # Some models are served twice, on two control board generations.
-            # Keying by name alone lets the higher ID silently overwrite the
-            # other board's definition, which hides that model from grills
-            # advertising the older board -- and in PBL2's case discarded the
-            # only rows that board appears in at all. Keep both, with the
-            # higher ID under the plain model name.
+            # Some models occur two times, with two control board generations.
+            # If the key was only the name, the higher ID would replace the
+            # data of the other board, with no error. Then grills with the
+            # older board could not find that model. For PBL2, this removed
+            # the only rows that have that board. Keep the two. The higher ID
+            # uses the model name as its key.
             name = grill["name"]
             board = grill["control_board"]["name"]
             if (prev := grills.get(name)) is not None:
@@ -278,19 +276,21 @@ async def main():
                     grills[f"{name} ({prev_board})"] = prev
             grills[name] = grill
 
-    # Log a summary so a sweep that quietly collected less than usual is
-    # visible in the run output rather than only in the resulting diff.
+    # Log a summary. Then, if a run got less data than usual, you can see
+    # it in the run output, not only in the diff.
     if skipped:
         _LOGGER.warning("Skipped %d grill IDs: %s", len(skipped), skipped)
     _LOGGER.info("Collected %d grill definitions", len(grills))
 
-    # Store each control board once and reference it by name. Twenty boards are
-    # shared across every model, so inlining them more than tripled the file.
+    # Keep each control board one time, and refer to it by name. All models
+    # share twenty boards. When each model had a copy, the file was more than
+    # three times larger.
     control_boards: dict[str, Any] = {}
     for grill in grills.values():
-        # Compare the trimmed form, not the raw row. Two rows differing only in
-        # a field this script drops are not two different definitions, and
-        # failing the whole sweep over one would be a false alarm.
+        # Compare the data after the script removes fields, not the raw row.
+        # If two rows are different only in a field that this script
+        # removes, they are the same data. A failure of the run for this
+        # would be a false alarm.
         board = _trim_board(grill["control_board"])
         name = board["name"]
         if name in control_boards and control_boards[name] != board:

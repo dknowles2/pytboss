@@ -1,4 +1,4 @@
-"""Authentication routines."""
+"""Functions to log in to the PitBoss cloud API."""
 
 from aiohttp import ClientSession, ContentTypeError
 
@@ -10,9 +10,9 @@ API_URL = "https://api-prod.dansonscorp.com/api/v1"
 async def async_login(
     session: ClientSession, email: str, password: str
 ) -> dict[str, str]:
-    """Authenticates against the PitBoss cloud API and returns auth headers.
+    """Logs in to the PitBoss cloud API and returns the auth headers.
 
-    :param session: An open aiohttp session to issue the request on.
+    :param session: An open aiohttp session to send the request on.
     :param email: The PitBoss account email address.
     :param password: The PitBoss account password.
     :raise pytboss.exceptions.Unauthorized: If the credentials are rejected.

@@ -49,17 +49,17 @@ class TestCommand:
         ids=("hex", "function"),
     )
     def test_from_dict_omits_the_key_it_does_not_use(self, cmd_dict, want):
-        """A command is built from a hex string or a JS function, never both.
+        """The code makes a command from a hex string or a JS function, never from both.
 
-        grills.json stores only whichever applies, so the other key is absent
-        rather than present and null.
+        grills.json keeps only the key that is used. The other key is missing. It
+        is not present with a null value.
         """
         assert grills_lib.Command.from_dict(cmd_dict)() == want
 
 
 class TestController:
-    # `test_` prefixes, or pytest collects nothing from this class: both
-    # bodies passed for as long as they existed, but neither ever ran.
+    # The names must start with `test_`. If not, pytest finds no tests in
+    # this class. Before, the two tests always passed, because they never ran.
     def test_parse_status(self):
         ctrl = grills_lib.ControlBoard("PBx", {}, "return {'foo': message}", None)
         assert ctrl.parse_status("bar") == {"foo": "bar"}
@@ -79,45 +79,47 @@ class JSFunc:
         )
 
     def _live(self):
-        """The routine with commented-out code removed."""
+        """Returns the JavaScript code without the parts that are commented out."""
         js = re.sub(r"/\*.*?\*/", "", self._js, flags=re.DOTALL)
         return re.sub(r"//.*", "", js)
 
     def converts_to_celsius(self):
-        """Whether this routine converts fahrenheit to celsius itself.
+        """Returns True if this code changes Fahrenheit to Celsius itself.
 
-        Most control boards convert internally and report whichever unit the
-        grill is set to, but some report fahrenheit always and rely on an
-        ftoc() helper in their JS snippet. Read that off the routine rather
-        than maintaining a list of board names: a definitions refresh can
-        introduce a board that converts, and the two routines for one board
-        do not always agree -- PBL3 converts in its temperatures reply but
-        not in its status reply.
+        Most control boards change the unit internally, and send values in the
+        unit of the grill. Some boards always send Fahrenheit, and use an ftoc()
+        function in their JavaScript. Read this from the code. Do not keep a list
+        of board names. An update of the model data can add a board that changes
+        the unit. Also, the two functions of one board are not always the same:
+        PBL3 changes the unit in its temperatures reply, but not in its status
+        reply.
 
-        Only live code counts. PBL2 ships the same conversion block as PBL3
-        with the whole thing commented out, which is the difference between
-        the two boards.
+        Only code that is not commented out has an effect. PBL2 has the same
+        conversion code as PBL3, but all of it is commented out. That is the
+        difference between the two boards.
         """
         return "ftoc" in self._live()
 
     def has_key(self, k, ignore_comments=True):
-        """Whether the routine reports `k`.
+        """Returns True if the code sends `k`.
 
-        With `ignore_comments`, this asks whether live code assigns `k` in the
-        object it returns. Two cheaper checks both get it wrong:
+        With `ignore_comments`, this checks if code that is not commented out
+        sets `k` in the object that it returns. Two simpler checks give
+        incorrect results:
 
-        * Rejecting any key named inside a comment anywhere. Some routines
-          parse a field and also name it in a commented-out block -- PBL2
-          comments out a whole conversion block that mentions p4Temp, which it
-          very much does parse. Treating those as absent builds a frame with no
-          bytes for that field, shifting every offset after it.
-        * Plain membership in comment-stripped source. LFS comments p1Target
-          out of its object literal but still has a live
-          `status.p1Target = ftoc(status.p1Target)`, which converts undefined
-          and reports nothing.
+        * Refuse each key that occurs in a comment. Some functions parse a
+          field and also name it in a block that is commented out. PBL2
+          comments out a full conversion block that contains p4Temp, but it
+          does parse p4Temp. If the test ignored these fields, it would make a
+          message with no bytes for that field, and all positions after it
+          would move.
+        * Find the key in the source without comments. LFS comments out
+          p1Target in its object, but still has the line
+          `status.p1Target = ftoc(status.p1Target)`. That line changes an
+          undefined value, and sends nothing.
 
-        Without `ignore_comments`, the question is instead whether the frame
-        carries bytes for `k` at all, which a commented-out field still does.
+        Without `ignore_comments`, this checks if the message has bytes for
+        `k`. A field that is commented out still has bytes.
         """
         if not ignore_comments:
             return k in self._js
@@ -163,11 +165,11 @@ def idfn(arg):
 
 
 def all_variants() -> list[grills_lib.Grill]:
-    """Every model/control board pairing, not one entry per model.
+    """Returns each pair of model and control board, not one entry for each model.
 
-    A handful of models are sold on two board generations. get_grills() without
-    a filter yields each model once so that callers listing supported models do
-    not see duplicates, which would leave the second board untested.
+    Some models are sold with two board generations. get_grills() without a
+    filter gives each model one time, so that a list of supported models has no
+    duplicates. Thus, the tests would not test the second board.
     """
     boards = {g["control_board"]["name"] for g in grills_lib._get_grills().values()}
     return [grill for board in sorted(boards) for grill in grills_lib.get_grills(board)]
@@ -175,41 +177,43 @@ def all_variants() -> list[grills_lib.Grill]:
 
 class TestGetGrills:
     def test_plain(self):
-        """The three things this does, rather than that it returned rows.
+        """Tests the three things that this function does, not only that it returned rows.
 
-        `assert len(grills) > 0` held whether or not any of them still
-        worked -- it is the shape REVIEW.md warns about, and it was the only
-        test for the library's main entry point.
+        `assert len(grills) > 0` passed also when the three things did not
+        work. REVIEW.md warns about this type of test. It was the only test for
+        the main entry point of the library.
         """
         grills = list(grills_lib.get_grills())
         assert len(grills) > 0
 
-        # Models sold on two board generations appear once per board in the
-        # definitions; without a `control_board` each is yielded once, so a
-        # caller listing every supported model sees no duplicates.
+        # Models that are sold with two board generations have one entry for
+        # each board in the data. Without a `control_board`, the function gives
+        # each model one time. Thus, a list of all supported models has no
+        # duplicates.
         names = [g.name for g in grills]
         assert len(names) == len(set(names))
 
-        # Names the definitions carry but that cannot be driven.
+        # Names that are in the data, but that the library cannot control.
         for unsupported in grills_lib.UNSUPPORTED_MODELS:
             assert unsupported not in names
 
-        # A board with no status-parsing routine cannot report anything, so
-        # its models are not offered at all.
+        # A board with no function to parse the status cannot send data. Thus,
+        # the function does not give its models.
         assert all(g.control_board._status_js_func for g in grills)
 
     def test_with_control_board(self):
-        """That the filter filters, which is all this function does here.
+        """Tests that the filter works. This is the only thing that this function does here.
 
-        The previous assertion -- that some grills came back -- passed with
-        the argument ignored entirely.
+        The previous check (that the function returned some grills) passed
+        also when the function ignored the argument.
         """
         grills = list(grills_lib.get_grills("PBL"))
         assert len(grills) > 0
         assert {g.control_board.name for g in grills} == {"PBL"}
 
-        # And that it is a real narrowing rather than everything: another
-        # board's models are a different, non-empty set.
+        # Also check that the filter removes models, and does not return all
+        # of them. The models of a different board are a different set, which
+        # is not empty.
         other = list(grills_lib.get_grills("PBM"))
         assert other
         assert {g.name for g in other}.isdisjoint({g.name for g in grills})
@@ -221,10 +225,10 @@ class TestGetGrills:
 
     @pytest.mark.parametrize("grill", all_variants(), ids=idfn)
     def test_has_mpc_is_a_bool(self, grill: grills_lib.Grill):
-        """The vendor reports has_mpc as 0 or 1; it is exposed as a bool.
+        """The vendor sends has_mpc as 0 or 1. The library gives it as a bool.
 
-        `is` rather than `==`, since 0 and 1 would satisfy equality and let
-        the raw int through unnoticed.
+        Use `is`, not `==`. With `==`, 0 and 1 also pass, and nobody would see
+        that the value is an int.
         """
         assert grill.has_mpc is True or grill.has_mpc is False
 
@@ -235,9 +239,9 @@ class TestGetGrills:
         dropped = grills_lib.DROPPED_TEMPERATURE_FIELDS.get(
             grill.control_board.name, frozenset()
         )
-        # The layout lives in `pytboss.testing` so there is one copy of it --
-        # the helper consumers build their own state with is the one proved
-        # right here. What to *expect* back stays this test's business.
+        # The layout is in `pytboss.testing`, so that there is only one copy.
+        # This test checks the same function that callers use to make their
+        # state. This test decides what result to *expect*.
         frame = testing.temperatures_frame(grill)
         temps = grill.control_board.parse_temperatures(frame)
         want = {
@@ -277,8 +281,8 @@ class TestGetGrills:
     def test_parse_state(self, grill: grills_lib.Grill):
         assert grill.control_board._status_js_func is not None
         js = JSFunc(grill.control_board._status_js_func)
-        # See `test_parse_temperatures`: one copy of the layout, in the
-        # helper consumers use, proved right by the expectations below.
+        # See `test_parse_temperatures`. There is one copy of the layout, in
+        # the function that callers use. The checks below test it.
         frame = testing.status_frame(grill)
         status = grill.control_board.parse_status(frame)
         want = {
@@ -302,8 +306,8 @@ class TestGetGrills:
             want["erL"] = False
         if js.has_key("primeState"):
             want["primeState"] = False
-        # Most boards report probe temperatures only in the FE0C reply, but a
-        # few parse them out of the FE0B status frame as well.
+        # Most boards send probe temperatures only in the FE0C reply. Some
+        # boards also parse them from the FE0B status message.
         if js.has_key("isFahrenheit"):
             want["isFahrenheit"] = True
         if js.has_key("p1Target"):
@@ -362,7 +366,7 @@ class TestGetGrill:
 
 
 def test_converts_to_celsius_reads_the_routine():
-    """Live code only: a commented-out conversion does not count."""
+    """Only code that is not commented out has an effect."""
     converting = grills_lib.ControlBoard(
         "PBx", {}, "", "var ftoc = function (t) { return t; };"
     )
@@ -380,7 +384,7 @@ def test_converts_to_celsius_reads_the_routine():
 
 
 def test_converts_to_celsius_is_per_routine():
-    """One board's two routines need not agree; PBL3 is the real example."""
+    """The two functions of one board can be different. PBL3 is a real example."""
     board = grills_lib.ControlBoard("PBx", {}, "return {};", "ftoc(1);")
     assert board.converts_temperatures_to_celsius is True
     assert board.converts_status_to_celsius is False
@@ -393,7 +397,7 @@ def _board(name: str) -> grills_lib.ControlBoard:
 
 
 def test_emits_reads_the_routines():
-    """A field counts if either routine's live code assigns its key."""
+    """A field is sent if code that is not commented out in one of the two functions sets its key."""
     board = grills_lib.ControlBoard(
         "PBx", {}, "return {inStatus: 1};", "return {inTemps: 2};"
     )
@@ -406,8 +410,9 @@ def test_emits_reads_the_routines():
     )
     assert commented.emits("gone") is False
 
-    # LFS's real shape: the literal is commented out, but a live assignment
-    # still names the field -- converting undefined reports nothing.
+    # This is the real LFS code. The object is commented out, but a line that
+    # is not commented out still sets the field. That line changes an
+    # undefined value, and sends nothing.
     lfs_shape = grills_lib.ControlBoard(
         "PBx", {}, "var s = {/* p1Target: x */}; s.p1Target = ftoc(s.p1Target);", ""
     )
@@ -415,18 +420,18 @@ def test_emits_reads_the_routines():
 
 
 def test_emits_on_the_real_boards():
-    """The board differences consumers actually gate on."""
+    """The board differences that callers use to make decisions."""
     assert _board("PBL").emits("erL") is True
-    for name in ("PBM", "PBM2"):  # no erL anywhere in their routines
+    for name in ("PBM", "PBM2"):  # Their code has no erL.
         assert _board(name).emits("erL") is False
 
 
 def test_emits_respects_the_dropped_fields():
-    """A field discarded after parsing is never reported, live code or not.
+    """A field that the code removes after parsing is never sent.
 
-    LBL's routines assign smokerActTemp in both replies, but both drops
-    discard it; grillTemp is dropped from status only and still arrives via
-    the temperatures reply.
+    The LBL functions set smokerActTemp in the two replies, but the code
+    removes it from both. The code removes grillTemp only from the status.
+    It still comes in the temperatures reply.
     """
     board = _board("LBL")
     assert board.emits("smokerActTemp") is False
@@ -435,7 +440,7 @@ def test_emits_respects_the_dropped_fields():
 
 @contextmanager
 def _count_js_reads():
-    """Count reads of dukpy's runtime `.js` assets."""
+    """Counts the reads of the dukpy runtime `.js` files."""
     reads: list[str] = []
     real_open = builtins.open
 
@@ -452,10 +457,10 @@ def _count_js_reads():
 
 
 def test_the_interpreter_is_reused_across_parses():
-    """A fresh interpreter per parse reads three runtime files each time."""
+    """A new interpreter for each parse reads three runtime files each time."""
     board = grills_lib.get_grill("PBV4PS2").control_board
     message = "FE0B" + "0" * 60
-    board.parse_status(message)  # warm this thread's interpreter
+    board.parse_status(message)  # Make the interpreter of this thread.
 
     with _count_js_reads() as reads:
         for _ in range(10):
@@ -471,7 +476,7 @@ def test_reuse_does_not_change_the_result():
 
 
 def test_the_interpreter_survives_a_failed_evaluation():
-    """One bad message must not poison every parse that follows."""
+    """One bad message must not break all the parses after it."""
     board = grills_lib.get_grill("PBV4PS2").control_board
     message = "FE0B" + "0" * 60
     expected = board.parse_status(message)
@@ -483,7 +488,7 @@ def test_the_interpreter_survives_a_failed_evaluation():
 
 
 def test_each_thread_gets_its_own_interpreter():
-    """`get_grill` runs under `asyncio.to_thread`, so parsing can move."""
+    """`get_grill` runs in `asyncio.to_thread`, so parsing can occur on different threads."""
     board = grills_lib.get_grill("PBV4PS2").control_board
     message = "FE0B" + "0" * 60
     expected = board.parse_status(message)
@@ -502,63 +507,65 @@ def test_each_thread_gets_its_own_interpreter():
 
 
 def test_set_temperature_converts_celsius_when_the_unit_flag_says_so():
-    """Boards whose MCU always speaks Fahrenheit convert in the command JS.
+    """Boards with an MCU that always uses Fahrenheit change the unit in the command JS.
 
-    The vendor routine takes (temp, is_fahrenheit) and converts a Celsius
-    argument to Fahrenheit only when the flag is `false`. Without the flag
-    a Celsius setpoint is passed through and read as Fahrenheit.
+    The vendor function has the parameters (temp, is_fahrenheit). It changes
+    a Celsius value to Fahrenheit only when the flag is `false`. Without the
+    flag, the function sends a Celsius setpoint with no change, and the
+    board reads it as Fahrenheit.
     """
-    # PB1000R1 is on PBV, whose temperature routine carries ftoc().
+    # PB1000R1 uses PBV. The temperature code of PBV has ftoc().
     cmd = grills_lib.get_grill("PB1000R1").control_board.commands["set-temperature"]
-    assert cmd(225, True) == "FE0501020205FF"  # F mode: passthrough
-    assert cmd(100, False) == "FE0501020100FF"  # 100C -> 212F, snapped to 210
-    assert cmd(100) == "FE0501010000FF"  # no flag: passed through as 100F
+    assert cmd(225, True) == "FE0501020205FF"  # F mode: no change.
+    assert cmd(100, False) == "FE0501020100FF"  # 100C -> 212F, changed to 210.
+    assert cmd(100) == "FE0501010000FF"  # No flag: sent with no change, as 100F.
 
 
 def test_probe_commands_convert_celsius_when_the_unit_flag_says_so():
-    # PB1020DX is on PBL3, whose probe routines carry the same flag.
+    # PB1020DX uses PBL3. The probe functions of PBL3 have the same flag.
     board = grills_lib.get_grill("PB1020DX").control_board
     cmd = board.commands["set-probe-1-temperature"]
-    assert cmd(160, True) == "FE0502010600FF"  # F mode: passthrough
-    assert cmd(70, False) == "FE0502010600FF"  # 70C -> 158F, snapped to 160
+    assert cmd(160, True) == "FE0502010600FF"  # F mode: no change.
+    assert cmd(70, False) == "FE0502010600FF"  # 70C -> 158F, changed to 160.
 
 
 def test_boards_without_the_unit_flag_ignore_it():
-    """PBL's routine takes one parameter; the extra flag must be harmless."""
+    """The PBL function has one parameter. The second flag must have no effect."""
     cmd = grills_lib.get_grill("PB1600PS1").control_board.commands["set-temperature"]
     assert cmd(110, False) == cmd(110)
 
 
 def test_frozen_types_are_hashable():
-    """`frozen=True` advertises hashability; the container fields broke it.
+    """`frozen=True` makes the class hashable, but the list and dict fields stopped this.
 
-    The generated `__hash__` hashed every field, and `commands`/`json` are
-    dicts, `temp_increments` a list -- so `hash(grill)` raised `TypeError`
-    and deduplicating models via a set, the obvious thing to do with a
-    frozen type, failed at runtime.
+    The generated `__hash__` used all fields. `commands` and `json` are
+    dicts, and `temp_increments` is a list. Thus, `hash(grill)` raised
+    `TypeError`. If you used a set to remove duplicate models (the usual
+    method for a frozen type), it failed at runtime.
     """
     grills = list(grills_lib.get_grills())
     deduped = set(grills)
-    assert len(deduped) == len(grills)  # every model hashes, none collide away
+    assert len(deduped) == len(grills)  # All models hash, and no two are equal.
 
     g1 = grills_lib.get_grill("PB1600PS1")
     g2 = grills_lib.get_grill("PB1600PS1")
     assert g1 == g2
-    assert hash(g1) == hash(g2)  # the eq/hash contract
+    assert hash(g1) == hash(g2)  # Equal objects must have equal hashes.
     assert len({g1, g2}) == 1
     assert hash(g1.control_board) == hash(g2.control_board)
 
 
 def test_a_truncated_frame_is_rejected_not_parsed_into_a_falsy_state():
-    """The vendor's `parts < N` guard is dead; a short frame must still be dropped.
+    """The vendor check `parts < N` does not work. The code must still refuse a short message.
 
-    On the 14 boards whose guard compares the Array object to a number
-    (always false), a truncated frame indexed past its end and returned a
-    fully-populated, entirely-falsy status -- which merged into the cache and
-    flipped `moduleIsOn` and every error flag to False. It must parse to None.
+    On the 14 boards where the check compares the Array object to a number
+    (always false), a short message read past its end. It returned a status
+    with all fields set to false values. That status went into the stored
+    state, and set `moduleIsOn` and all error flags to False. The parse
+    must return None.
     """
-    cb = grills_lib.get_grill("PB1600PS1").control_board  # PBL: dead guard
-    # A full frame parses; a header-only fragment of the same prefix does not.
+    cb = grills_lib.get_grill("PB1600PS1").control_board  # PBL: bad check.
+    # A full message parses. A message with only the header does not parse.
     full = cb.parse_status(
         "FE0B01060501090101090209060009060002020002020501010000000000000000000101010001"
         "01040C3B1F"
@@ -569,26 +576,26 @@ def test_a_truncated_frame_is_rejected_not_parsed_into_a_falsy_state():
 
 
 def test_every_board_accepts_a_frame_at_its_length_threshold():
-    """The guard must reject only what is genuinely too short -- no false drops."""
+    """The check must refuse only messages that are really too short."""
     for grill in grills_lib.get_grills():
         cb = grill.control_board
         for js in (cb._status_js_func, cb._temperatures_js_func):
             n = grills_lib._min_frame_bytes(js)
             if n is None:
                 continue
-            assert not grills_lib._is_truncated("f" * (2 * n), js)  # at threshold: ok
-            assert grills_lib._is_truncated("f" * (2 * n - 2), js)  # one byte short
+            assert not grills_lib._is_truncated("f" * (2 * n), js)  # Minimum: OK.
+            assert grills_lib._is_truncated("f" * (2 * n - 2), js)  # Too short.
 
 
 def test_a_disconnected_probe_reads_none_not_minus_18_on_converting_boards():
-    """`ftoc(null)` returned -18 for a disconnected probe on the ftoc boards.
+    """On the ftoc boards, `ftoc(null)` returned -18 for a disconnected probe.
 
-    `convertTemperature` maps the 960 sentinel to null; ftoc guards
-    `undefined` and `960` but not `null`, so `Math.floor((null - 32) / 1.8)`
-    = -18 (JS coerces null to 0). A Celsius grill reported -18 C for every
-    unplugged probe instead of None.
+    `convertTemperature` changes 960 (no value) to null. ftoc checks for
+    `undefined` and `960`, but not for `null`. Thus,
+    `Math.floor((null - 32) / 1.8)` = -18 (JavaScript uses 0 for null). A
+    Celsius grill showed -18 C for each disconnected probe, not None.
     """
-    sentinel_frame = "FE0C" + "090600" * 20 + "00"  # every field reads 960
+    sentinel_frame = "FE0C" + "090600" * 20 + "00"  # All fields are 960.
     for name in ("PBA", "LFS", "PBE", "PBL3", "PBM", "PBM2", "PBT", "PBV", "PBV2"):
         cb = next(
             g.control_board
@@ -596,62 +603,62 @@ def test_a_disconnected_probe_reads_none_not_minus_18_on_converting_boards():
             if g.control_board.name == name
         )
         out = cb.parse_temperatures(sentinel_frame)
-        assert out is not None and not out["isFahrenheit"]  # the Celsius path ran
+        assert out is not None and not out["isFahrenheit"]  # The Celsius code ran.
         assert -18 not in out.values(), (
             f"{name}: {[k for k, v in out.items() if v == -18]}"
         )
 
 
 def test_a_real_temperature_still_converts_after_the_sentinel_fix():
-    """The fix must touch only the sentinel, not real readings."""
+    """The fix must change only the 960 value, not real values."""
     cb = next(
         g.control_board
         for g in grills_lib.get_grills()
         if g.control_board.name == "PBA"
     )
-    # p1Temp at offset 8 reads 225 (F); the rest are the 960 sentinel.
+    # p1Temp at position 8 is 225 (F). All the other values are 960.
     frame = "FE0C" + "000000000000020205" + "090600" * 6 + "00"
     out = cb.parse_temperatures(frame)
     assert out is not None
-    assert out["p1Temp"] == 107  # 225 F -> 107 C, unchanged by the fix
-    assert out["p2Temp"] is None  # the sentinel, now None rather than -18
+    assert out["p1Temp"] == 107  # 225 F -> 107 C. The fix does not change it.
+    assert out["p2Temp"] is None  # The 960 value is now None, not -18.
 
 
 def _celsius_temps_frame(fahrenheit: int = 212) -> str:
-    """A 30-byte FE0C frame reading `fahrenheit` at grill+smoker, in Celsius.
+    """A 30-byte FE0C message with `fahrenheit` in the grill and smoker fields, in Celsius mode.
 
-    The reading is carried one decimal digit per byte, so only three-digit
-    values are expressible here -- which is every temperature these fields
-    report.
+    Each byte holds one decimal digit of the value. Thus, the value must have
+    three digits. All temperatures in these fields have three digits.
     """
     parts = ["00"] * 30
     parts[0], parts[1] = "FE", "0C"
-    for off in (20, 26):  # smokerActTemp, grillTemp
+    for off in (20, 26):  # smokerActTemp, grillTemp.
         parts[off], parts[off + 1], parts[off + 2] = (
             f"0{digit}" for digit in f"{fahrenheit:03d}"
         )
-    parts[29] = "00"  # isFahrenheit = false
+    parts[29] = "00"  # isFahrenheit = false.
     return "".join(parts)
 
 
 @pytest.mark.parametrize(
     "fahrenheit,celsius",
     [
-        # Exactly divisible, so it cannot tell floor from round apart.
+        # This value divides with no remainder. Thus, it cannot show the
+        # difference between floor and round.
         (212, 100),
-        # 181/1.8 = 100.55: the board's ftoc floors it to 100, `round` would
-        # give 101. Without this case the conversion could be reimplemented
-        # with `round` and the suite would not notice -- and smokerActTemp
-        # would sit one degree from the grillTemp it is supposed to match.
+        # 181/1.8 = 100.55. The board's ftoc rounds it down to 100, but `round`
+        # gives 101. Without this case, somebody could change the code to use
+        # `round`, and the tests would still pass. Then smokerActTemp would be
+        # one degree different from grillTemp, but they must be the same.
         (213, 100),
     ],
 )
 def test_smoker_temp_is_converted_to_celsius_like_its_siblings(fahrenheit, celsius):
-    """PBA/PBE/PBT convert every temp field except p4Temp and smokerActTemp.
+    """PBA, PBE and PBT change all temperature fields, except p4Temp and smokerActTemp.
 
-    Those two were left in Fahrenheit while the rest of the same reply was
-    converted -- two temperatures in one frame in different units. On a
-    Celsius grill smokerActTemp read ~2x too high.
+    Those two stayed in Fahrenheit, but the other fields of the same reply
+    changed to Celsius. Thus, one message had temperatures in two units. On a
+    Celsius grill, smokerActTemp was approximately 2 times too high.
     """
     frame = _celsius_temps_frame(fahrenheit)
     for name in ("PBA", "PBE", "PBT"):
@@ -662,25 +669,25 @@ def test_smoker_temp_is_converted_to_celsius_like_its_siblings(fahrenheit, celsi
         )
         out = cb.parse_temperatures(frame)
         assert out is not None and out["isFahrenheit"] is False
-        # grillTemp (converted by the board) and smokerActTemp (converted here)
-        # must now agree -- both 212 F -> 100 C.
+        # grillTemp (changed by the board) and smokerActTemp (changed here) must
+        # now be the same: both 212 F -> 100 C.
         assert out["grillTemp"] == celsius
         assert out["smokerActTemp"] == celsius
 
 
 def test_pbva_does_not_report_the_setpoint_as_probe_4():
-    """PBVA's p4Temp duplicates grillSetTemp's offset; the board has two probes.
+    """On PBVA, p4Temp uses the same position as grillSetTemp. The board has two probes.
 
-    The routine reads both fields from bytes 14-16 of the FE0C frame, so
-    p4Temp reported the grill setpoint as a probe reading -- and since the
-    conversion block also skips it, on a Celsius grill the bogus reading
-    stayed in Fahrenheit next to a converted grillSetTemp. PBVA's models are
-    in `UNSUPPORTED_MODELS`, so the exhaustive per-variant tests never visit
-    this board; only `get_grill` reaches it.
+    The code reads the two fields from bytes 14-16 of the FE0C message. Thus,
+    p4Temp showed the grill setpoint as a probe value. The conversion code
+    also does not change it. Thus, on a Celsius grill, the incorrect value
+    stayed in Fahrenheit, but grillSetTemp was in Celsius. The PBVA models are
+    in `UNSUPPORTED_MODELS`, so the tests for each model and board never test
+    this board. Only `get_grill` gets it.
     """
     cb = grills_lib.get_grill("PBV30DS").control_board
-    # Digit-per-byte: setpoint 250 F at 14-16, grill 225 F at 17-19,
-    # isFahrenheit at 20.
+    # One digit in each byte: setpoint 250 F at 14-16, grill 225 F at
+    # 17-19, isFahrenheit at 20.
     frame = "FE0C" + "00" * 12 + "020500" + "020205" + "01" + "FF"
     out = cb.parse_temperatures(frame)
     assert out is not None
@@ -690,12 +697,12 @@ def test_pbva_does_not_report_the_setpoint_as_probe_4():
     celsius = cb.parse_temperatures(frame[:-4] + "00" + "FF")
     assert celsius is not None
     assert "p4Temp" not in celsius
-    assert celsius["grillSetTemp"] == 120  # 250 F, via the board's own table
+    assert celsius["grillSetTemp"] == 120  # 250 F, from the table of the board.
 
 
 def test_a_fahrenheit_frame_leaves_the_missed_fields_untouched():
-    """No double conversion: on a Fahrenheit grill the value is already right."""
-    frame = _celsius_temps_frame()[:-2] + "01"  # isFahrenheit = true
+    """No second conversion. On a Fahrenheit grill, the value is already correct."""
+    frame = _celsius_temps_frame()[:-2] + "01"  # isFahrenheit = true.
     cb = next(
         g.control_board
         for g in grills_lib.get_grills()
@@ -703,17 +710,17 @@ def test_a_fahrenheit_frame_leaves_the_missed_fields_untouched():
     )
     out = cb.parse_temperatures(frame)
     assert out is not None and out["isFahrenheit"] is True
-    assert out["smokerActTemp"] == 212  # left in Fahrenheit, as it should be
+    assert out["smokerActTemp"] == 212  # Stays in Fahrenheit, which is correct.
 
 
 def test_an_overridden_model_reports_its_board_s_real_setpoints():
-    """pytboss#633: the catalogue's list for PB1100PSC2 is not the board's.
+    """pytboss#633: the list for PB1100PSC2 in the model data is not the list of the board.
 
-    The vendor reports the ten-value list 58 mostly-PBC/PBV models share.
-    Stepping the real board gives nineteen -- what its PBL siblings already
-    declare -- so ten of its setpoints were unreachable through
-    `set_grill_temperature()`, which snaps to the declared list before
-    sending.
+    The vendor gives the ten-value list that 58 models (most of them PBC or
+    PBV) share. The real board has nineteen steps, as the other PBL models
+    already have. Thus, users could not select ten of its setpoints with
+    `set_grill_temperature()`, which changes the value to the nearest value in
+    the list before it sends it.
     """
     grill = grills_lib.get_grill("PB1100PSC2")
     assert grill.temp_increments == [
@@ -738,21 +745,20 @@ def test_an_overridden_model_reports_its_board_s_real_setpoints():
         500,
     ]
 
-    # The same list its siblings on this board carry, rather than a number
-    # invented here.
+    # The same list as the other models on this board. We did not make up
+    # these numbers.
     assert grill.temp_increments == grills_lib.get_grill("PB1150PS2").temp_increments
 
-    # 475F, which the catalogue claims, is not one of them.
+    # 475F is in the model data, but it is not in this list.
     assert 475 not in grill.temp_increments
 
-    # The raw vendor entry is passed through untouched: `grills.json` is
-    # generated, and `Grill.json` is what callers reach an unnamed field
-    # through.
+    # The raw vendor entry does not change. `grills.json` is generated, and
+    # callers use `Grill.json` to get fields that have no attribute.
     assert grill.json["temp_increment"] == "180/200/225/250/300/350/400/450/475/500"
 
 
 def test_an_override_is_copied_rather_than_shared():
-    """Each `Grill` gets its own list, so no caller can edit the table."""
+    """Each `Grill` gets its own list, so no caller can change the table."""
     first = grills_lib.get_grill("PB1100PSC2")
     assert first.temp_increments is not None
     first.temp_increments.append(999)
@@ -763,7 +769,7 @@ def test_an_override_is_copied_rather_than_shared():
 
 
 def test_models_without_an_override_still_read_the_catalogue():
-    """The override is a per-model exception, not a new code path for all."""
+    """The override applies only to one model, not to all models."""
     assert "PB1100PSC3" not in grills_lib.TEMP_INCREMENT_OVERRIDES
     grill = grills_lib.get_grill("PB1100PSC3")
     assert grill.temp_increments == [
@@ -773,7 +779,7 @@ def test_models_without_an_override_still_read_the_catalogue():
 
 @pytest.mark.parametrize("name", sorted(grills_lib.TEMP_INCREMENT_OVERRIDES))
 def test_every_override_names_a_real_model_and_stays_in_its_range(name: str):
-    """A typo'd key would simply never apply, silently."""
+    """A key with a spelling mistake would never apply, and there would be no error."""
     grill = grills_lib.get_grill(name)
     increments = grills_lib.TEMP_INCREMENT_OVERRIDES[name]
     assert grill.temp_increments == list(increments)

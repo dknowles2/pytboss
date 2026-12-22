@@ -10,18 +10,19 @@ jobs:
 
     runs-on: ubuntu-latest
 
-    # Trusted publishing: PyPI mints a token good for fifteen minutes against
-    # this repository and this workflow file, so there is no long-lived
-    # credential in the repository secrets to leak or rotate. The environment
-    # is what the trusted publisher is keyed on, alongside the filename, and
-    # is where an approval gate would go if we ever want one.
+    # Trusted publishing: PyPI makes a token that is valid for fifteen minutes,
+    # for this repository and this workflow file. Thus, the repository secrets
+    # have no credential that stays valid for a long time, that can be stolen,
+    # or that we must change. The trusted publisher uses the environment and the
+    # filename to identify this workflow. If we want an approval step, we can
+    # add it to the environment.
     environment:
       name: pypi
       url: https://pypi.org/p/pytboss
 
     permissions:
-      # The only permission this needs, and the one that makes it work: it
-      # lets the job ask GitHub for the OIDC token it trades with PyPI.
+      # This is the only permission that the job needs. It lets the job get
+      # the OIDC token from GitHub, which it gives to PyPI for a PyPI token.
       id-token: write
 
     steps:
@@ -35,8 +36,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install build
           python -m build
-      # Deliberately no `password:`. Passing one turns trusted publishing off
-      # and takes the attestations with it -- they are only generated for a
-      # secretless upload.
+      # There is no `password:`, on purpose. A password turns off trusted
+      # publishing, and also the attestations. The action makes attestations
+      # only for an upload without a secret.
       - name: Publish
         uses: pypa/gh-action-pypi-publish@release/v1

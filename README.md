@@ -1,20 +1,24 @@
 # pytboss
 
-Python 3 library for interacting with Pitboss grills and smokers.
+A Python 3 library to control Pitboss grills and smokers.
 
-*Note that this project has no official relationship with Pitboss or Danson's. Use at your own risk.*
+*This project is not part of Pitboss or Danson's. Use it at your own risk.*
 
 ## Usage
 
-`pytboss` supports three ways of talking to a grill: a direct Bluetooth LE
-connection, a WebSocket connection to the PitBoss cloud service, or an HTTP
-connection to the grill on your own network. All three use the same `PitBoss`
-API once connected — only the `Transport` passed to it differs.
+`pytboss` can talk to a grill in three ways:
+
+- Over Bluetooth LE, directly.
+- Over a WebSocket, through the PitBoss cloud service.
+- Over HTTP, directly, on your own network.
+
+After you connect, all three work the same way through the `PitBoss` class.
+Only the `Transport` object that you give to `PitBoss` is different.
 
 ### Bluetooth LE
 
-If you don't already know your grill's Bluetooth address, you can discover
-nearby devices with `bleak`:
+If you do not know the Bluetooth address of your grill, use `bleak` to find
+the devices near you:
 
 ```python
 import asyncio
@@ -30,7 +34,7 @@ async def discover():
 asyncio.run(discover())
 ```
 
-Once you have the address, connect and subscribe to state updates:
+When you have the address, connect to the grill and ask for state updates:
 
 ```python
 import asyncio
@@ -59,11 +63,12 @@ asyncio.run(main())
 
 ### WebSocket
 
-The WebSocket transport talks to the PitBoss cloud service instead of
-connecting directly over Bluetooth, which is useful when the grill isn't in
-Bluetooth range. It requires the grill's unique identifier (`grill_id`),
-which you can find in the PitBoss mobile app or account settings; this
-library does not currently provide a way to look it up.
+The WebSocket transport talks to the PitBoss cloud service, not to the grill
+over Bluetooth. Use it when the grill is too far away for Bluetooth.
+
+You must have the unique ID of the grill (`grill_id`). You can find it in the
+PitBoss mobile app or in your account settings. This library cannot find it
+for you.
 
 ```python
 import asyncio
@@ -89,16 +94,22 @@ asyncio.run(main())
 
 ### HTTP (local network)
 
-Mongoose OS serves the same RPC interface at `http://<grill-ip>/rpc` that the
-Dansons relay forwards, so this transport talks to the grill directly, with
-the vendor's cloud out of the path.
+Many grills run Mongoose OS. Mongoose OS can accept commands (remote procedure
+calls, or RPCs) at `http://<grill-ip>/rpc`. These are the same commands that
+the PitBoss cloud sends to the grill. This transport sends them to the grill
+directly, so the PitBoss cloud is not used.
 
-**Not every grill answers.** The ESP-IDF firmware line (versioned `16.x`, on
-the PBC2, PBD, PBE, PBL2 and PBT boards) links no HTTP server at all, and
-Mongoose grills serve the endpoint only when `http.enable` is set — per-unit
-configuration that no model or firmware version predicts. Nothing in this
-library turns it on; `connect()` simply fails. Check first over a transport
-that already works:
+**Some grills do not accept HTTP connections:**
+
+- Grills with firmware version `16.x` (on the PBC2, PBD, PBE, PBL2 and PBT
+  control boards) do not have an HTTP server.
+- Grills that run Mongoose OS accept HTTP connections only when the
+  `http.enable` setting is on. This setting is different on each grill. You
+  cannot know it from the model or the firmware version.
+
+This library does not turn on `http.enable`. If the setting is off,
+`connect()` fails. To find out first, read the setting over a transport that
+already works:
 
 ```python
 from pytboss.exceptions import RPCError
@@ -106,16 +117,17 @@ from pytboss.exceptions import RPCError
 try:
     http = await boss.config.get_config("http")
 except RPCError:
-    http = {}  # No such section: not a Mongoose grill.
+    http = {}  # The grill does not run Mongoose OS.
 if http.get("enable"):
-    ...  # An HttpConnection will work against this grill.
+    ...  # You can use an HttpConnection with this grill.
 ```
 
-**There is no push channel.** HTTP is strictly request/response, so unlike the
-other two transports this one never invokes the state or VData callbacks —
-`subscribe_state()` registers a callback that will not fire. Poll
-`get_state()` instead; it issues a live RPC and updates the same cache the
-rest of the API reads.
+**The grill cannot send updates to you over HTTP.** With HTTP, the grill only
+replies to requests. Thus the state and VData callbacks are never called, and
+a callback that you give to `subscribe_state()` does not run. Instead, call
+`get_state()` at regular intervals. Each call asks the grill for its current
+state and keeps the result, so the other methods of the API also get the new
+state.
 
 ```python
 import asyncio
@@ -137,9 +149,9 @@ asyncio.run(main())
 
 ### Error handling
 
-Calls to the grill can fail for a number of reasons — the grill may be
-unreachable, the connection may drop, or an RPC may be rejected. These are
-all raised as subclasses of `pytboss.exceptions.Error`:
+A call to the grill can fail for many reasons. For example, the library cannot
+reach the grill, the connection stops, or the grill refuses a command. All of
+these errors are subclasses of `pytboss.exceptions.Error`:
 
 ```python
 from pytboss.exceptions import Error, GrillUnavailable, InvalidGrill, NotConnectedError
@@ -163,7 +175,7 @@ except Error as ex:
 
 ### Pip
 
-To install pytboss, run this command in your terminal:
+To install pytboss, run this command in a terminal:
 
 ```sh
 $ pip install pytboss
@@ -171,9 +183,9 @@ $ pip install pytboss
 
 ### Source code
 
-Pytboss is actively developed on Github, where the code is [always available](https://github.com/dknowles2/pytboss).
+The source code for pytboss is [on GitHub](https://github.com/dknowles2/pytboss).
 
-You can either clone the public repository:
+You can clone the public repository:
 
 ```sh
 $ git clone https://github.com/dknowles2/pytboss
@@ -185,7 +197,7 @@ Or download the latest [tarball](https://github.com/dknowles2/pytboss/tarball/ma
 $ curl -OL https://github.com/dknowles2/pytboss/tarball/main
 ```
 
-Once you have a copy of the source, you can embed it in your own Python package, or install it into your site-packages easily:
+When you have a copy of the source code, you can put it in your own Python package. Or you can install it into your Python environment:
 
 ```sh
 $ cd pytboss
@@ -194,7 +206,7 @@ $ python -m pip install .
 
 ## Supported Models
 
-The following models should be supported. Note however that only the `PBV4PS2` model has been tested.
+These models should work. But we tested only the `PBV4PS2` model.
 
 <!-- GRILLS START -->
 
@@ -340,15 +352,15 @@ The following models should be supported. Note however that only the `PBV4PS2` m
 
 ## Development
 
-To work on `pytboss` itself, install [`uv`](https://docs.astral.sh/uv/) and
-sync the test dependencies (`uv` manages the Python 3.12+ interpreter and
-virtual environment for you):
+To make changes to `pytboss`, install [`uv`](https://docs.astral.sh/uv/).
+Then install the test dependencies. `uv` gets Python 3.12 or later and makes
+the virtual environment for you:
 
 ```sh
 $ uv sync --group test
 ```
 
-Run the test suite, linter, and type checker:
+Run the tests, the linter, and the type checker:
 
 ```sh
 $ uv run pytest
@@ -356,8 +368,8 @@ $ uv run ruff check .
 $ uv run mypy .
 ```
 
-[`pre-commit`](https://pre-commit.com) hooks are also available; sync the
-`dev` group and install them with:
+You can also use [`pre-commit`](https://pre-commit.com) hooks. To install
+them, install the `dev` dependencies and then the hooks:
 
 ```sh
 $ uv sync --group dev

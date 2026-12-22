@@ -86,11 +86,11 @@ async def test_reset_device(mock_establish_connection):
 async def test_reset_device_connect_failure_resets_reconnecting_flag(
     mock_establish_connection,
 ):
-    """Regression test: _reconnecting must be reset to False even if connect() fails.
+    """Regression test: _reconnecting must change back to False also if connect() fails.
 
-    Before this fix, if establish_connection() raised during reset_device(),
-    _reconnecting would be stuck at True, silently suppressing the
-    disconnect_callback on any subsequent disconnection event.
+    Before this fix, if establish_connection() raised an error during
+    reset_device(), _reconnecting stayed True. Then the code did not call
+    disconnect_callback for later disconnects, and there was no error.
     """
     mock_old_device = mock.create_autospec(bleak.BLEDevice)
     mock_new_device = mock.create_autospec(bleak.BLEDevice)
@@ -103,7 +103,7 @@ async def test_reset_device_connect_failure_resets_reconnecting_flag(
     conn = ble.BleConnection(mock_old_device, disconnect_callback=disconnect_callback)
     await conn.connect()
 
-    # Simulate establish_connection failing during the reset (e.g. out of BLE slots)
+    # Make establish_connection fail during the reset (for example, no BLE slots).
     mock_establish_connection.side_effect = Exception("No connection slots available")
 
     try:
@@ -111,21 +111,21 @@ async def test_reset_device_connect_failure_resets_reconnecting_flag(
     except Exception:  # noqa: BLE001, S110
         pass
 
-    # _reconnecting must be False so future disconnect events fire the callback
+    # _reconnecting must be False, so that later disconnects call the callback.
     assert not conn._reconnecting
-    # And the disconnect callback should be invocable; simulate a disconnect event
+    # The code must call the disconnect callback. Make a disconnect occur.
     conn._on_disconnected(mock_old_bleak_client)
     disconnect_callback.assert_called_once_with(mock_old_bleak_client)
 
 
 @mock.patch("bleak_retry_connector.establish_connection")
 async def test_concurrent_resets_run_one_at_a_time(mock_establish_connection):
-    """Two resets racing must not interleave their disconnect/connect steps.
+    """When two resets run at the same time, their disconnect and connect steps must not mix.
 
-    Establishing a connection takes seconds, and a consumer driving resets
-    from discovery schedules one per advertisement seen while disconnected --
-    so several are queued in exactly that window. Unserialized, the losing
-    `establish_connection` leaked a connected client.
+    A connection takes some seconds. A caller that starts resets from
+    discovery starts one for each advertisement while it is disconnected.
+    Thus, many resets wait during that time. Without a lock, one
+    `establish_connection` left a connected client that nothing used.
     """
     device_a = mock.create_autospec(bleak.BLEDevice)
     device_b = mock.create_autospec(bleak.BLEDevice)
@@ -138,7 +138,7 @@ async def test_concurrent_resets_run_one_at_a_time(mock_establish_connection):
         nonlocal in_flight, max_in_flight
         in_flight += 1
         max_in_flight = max(max_in_flight, in_flight)
-        # Yield so the racing reset gets its chance to interleave.
+        # Yield, so that the other reset can run between the steps.
         await asyncio.sleep(0)
         await asyncio.sleep(0)
         in_flight -= 1
@@ -155,13 +155,14 @@ async def test_concurrent_resets_run_one_at_a_time(mock_establish_connection):
 
 @mock.patch("bleak_retry_connector.establish_connection")
 async def test_connect_racing_a_reset_runs_one_at_a_time(mock_establish_connection):
-    """`connect()` takes the lifecycle lock in its own right, not via reset.
+    """`connect()` gets the lifecycle lock itself, not only through a reset.
 
-    The reachable interleaving: a consumer connects through `reset_device`
-    (discovery), the link drops before its follow-up `connect()` call runs,
-    and the drop queues another reset -- so `connect()` and `reset_device`
-    race on a disconnected transport. Without the lock on `connect()`, both
-    run `establish_connection` concurrently and the loser leaks.
+    This sequence can occur: a caller connects through `reset_device`
+    (discovery). The connection closes before the next `connect()` call
+    runs, and the closed connection starts another reset. Thus, `connect()`
+    and `reset_device` run at the same time on a disconnected transport.
+    Without the lock on `connect()`, both run `establish_connection` at the
+    same time, and one connection stays open with no reference.
     """
     device_a = mock.create_autospec(bleak.BLEDevice)
     device_b = mock.create_autospec(bleak.BLEDevice)
@@ -176,7 +177,7 @@ async def test_connect_racing_a_reset_runs_one_at_a_time(mock_establish_connecti
         nonlocal in_flight, max_in_flight
         in_flight += 1
         max_in_flight = max(max_in_flight, in_flight)
-        # Yield so the racing call gets its chance to interleave.
+        # Yield, so that the other call can run between the steps.
         await asyncio.sleep(0)
         await asyncio.sleep(0)
         in_flight -= 1
@@ -195,17 +196,17 @@ async def test_connect_racing_a_reset_runs_one_at_a_time(mock_establish_connecti
 async def test_disconnect_racing_a_reset_leaves_nothing_behind(
     mock_establish_connection,
 ):
-    """`disconnect()` takes the lifecycle lock in its own right too.
+    """`disconnect()` also gets the lifecycle lock itself.
 
-    The reachable interleaving, from review of the lock: discovery connects
-    through `reset_device`; the link drops, so the flag is cleared and the
-    drop queues another reset -- which does the full teardown/reconnect
-    rather than coalescing; the entry then unloads, calling `disconnect()`
-    while that reset is mid-flight. Unserialized, `disconnect()` slots
-    between the reset's teardown and its reconnect: the client the reset
-    establishes afterwards survives the unload -- a live connection nobody
-    disconnected, on a transport reporting connected after an explicit
-    `disconnect()`.
+    This sequence can occur (found in a review of the lock): discovery
+    connects through `reset_device`. The connection closes, so the flag is
+    cleared, and the closed connection starts another reset. This reset
+    closes and opens the connection fully, because it is not for the same
+    connection. Then the entry unloads and calls `disconnect()` while that
+    reset runs. Without the lock, `disconnect()` runs between the close and
+    the reconnect of the reset. The client that the reset then opens stays
+    open after the unload. Thus, nobody closes the connection, and the
+    transport says that it is connected after a `disconnect()`.
     """
     first_seen = mock.create_autospec(bleak.BLEDevice)
     readvertised = mock.create_autospec(bleak.BLEDevice)
@@ -216,7 +217,7 @@ async def test_disconnect_racing_a_reset_leaves_nothing_behind(
     clients = iter([client_1, client_2])
 
     async def slow_establish(**kwargs):
-        # Yield so the racing disconnect gets its chance to interleave.
+        # Yield, so that the disconnect can run between the steps.
         await asyncio.sleep(0)
         await asyncio.sleep(0)
         return next(clients)
@@ -227,15 +228,15 @@ async def test_disconnect_racing_a_reset_leaves_nothing_behind(
     await conn.reset_device(first_seen)
     assert conn.is_connected()
 
-    # The link drops, which also queues the reset raced below.
+    # The connection closes. This also starts the reset below.
     conn._on_disconnected(client_1)
 
     await asyncio.gather(conn.reset_device(readvertised), conn.disconnect())
 
     assert not conn.is_connected()
     assert conn._ble_client is None
-    # The client the reset established was handed to `disconnect()` rather
-    # than surviving the unload.
+    # `disconnect()` closed the client that the reset opened. The client did
+    # not stay open after the unload.
     client_2.disconnect.assert_awaited()
     assert mock_establish_connection.await_count == 2
 
@@ -244,11 +245,11 @@ async def test_disconnect_racing_a_reset_leaves_nothing_behind(
 async def test_a_queued_duplicate_reset_keeps_the_fresh_connection(
     mock_establish_connection,
 ):
-    """Resets queued for the same grill coalesce instead of churning.
+    """Resets for the same grill keep the connection. They do not close and open it again.
 
-    By the time the later ones run, the first has already connected; tearing
-    that connection down to rebuild it against the same address was pure
-    churn. The fresher `BLEDevice` is still adopted.
+    When the later resets run, the first reset has already connected. It is
+    not useful to close that connection and open it again to the same
+    address. The code still uses the newer `BLEDevice`.
     """
     first_seen = mock.create_autospec(bleak.BLEDevice)
     readvertised = mock.create_autospec(bleak.BLEDevice)
@@ -270,7 +271,7 @@ async def test_a_queued_duplicate_reset_keeps_the_fresh_connection(
 async def test_reset_to_a_different_address_still_reconnects(
     mock_establish_connection,
 ):
-    """Coalescing is by address; a different device still gets a full reset."""
+    """The code compares the address. A different device still gets a full reset."""
     device_a = mock.create_autospec(bleak.BLEDevice)
     device_b = mock.create_autospec(bleak.BLEDevice)
     device_a.name = device_b.name = "GRILL"
@@ -448,7 +449,7 @@ async def test_connect_when_already_connected(
     await conn.connect()
     assert conn.is_connected()
 
-    # Connecting again should be a no-op (logged at debug level).
+    # A second connect must do nothing (the code logs it at debug level).
     await conn.connect()
     mock_establish_connection.assert_awaited_once()
 
@@ -484,9 +485,9 @@ async def test_disconnect_swallows_exception(
 async def test_send_prepared_command_no_client():
     mock_device = mock.create_autospec(bleak.BLEDevice)
     conn = ble.BleConnection(mock_device)
-    # Never connected, so there is no BLE client yet. This used to return
-    # silently, which left the caller awaiting a reply to a command that was
-    # never sent.
+    # The transport never connected, so there is no BLE client. Before, this
+    # returned with no error. Then the caller waited for a reply to a command
+    # that was not sent.
     with raises(NotConnectedError):
         await conn._send_prepared_command({"id": 1, "method": "foo", "params": {}})
 
@@ -494,7 +495,7 @@ async def test_send_prepared_command_no_client():
 async def test_on_rpc_data_received_no_client():
     mock_device = mock.create_autospec(bleak.BLEDevice)
     conn = ble.BleConnection(mock_device)
-    # Never connected, so there is no BLE client yet.
+    # The transport never connected, so there is no BLE client.
     await conn._on_rpc_data_received(mock.Mock(), bytearray([0, 0, 0, 0]))
 
 
@@ -528,7 +529,7 @@ async def test_debug_log_unknown_format(
     conn.set_state_callback(state_cb)
     await conn.connect()
 
-    # Neither 2 nor 3 whitespace-separated parts; should be ignored.
+    # Not 2 or 3 parts split by spaces. The code must ignore it.
     await conn._on_debug_log_received(None, bytearray(b"<==PB:"))
     state_cb.assert_not_awaited()
 
@@ -556,10 +557,10 @@ async def test_debug_log_vdata(
 async def test_a_failed_notify_does_not_report_connected(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """Until the notifications are registered there is no receive path.
+    """The code cannot receive data until the notifications are registered.
 
-    Reporting connected before them meant a command could be sent and never
-    answered, while `is_connected()` said the transport was fine.
+    If the transport said that it was connected before then, a command could
+    get no reply, but `is_connected()` said that the transport was correct.
     """
     mock_establish_connection.return_value = mock_bleak_client
     mock_bleak_client.start_notify.side_effect = bleak.exc.BleakError("nope")
@@ -577,8 +578,8 @@ async def test_a_failed_notify_does_not_report_connected(
 async def test_a_command_after_disconnect_reports_not_connected(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """Every other transport raises `NotConnectedError`; this one raised a
-    `BleakError` from a client it had already disconnected."""
+    """All the other transports raise `NotConnectedError`. Before, this one raised
+    a `BleakError` from a client that it had already disconnected."""
     mock_establish_connection.return_value = mock_bleak_client
 
     conn = ble.BleConnection(mock_device)
@@ -595,8 +596,8 @@ async def test_a_command_after_disconnect_reports_not_connected(
 async def test_disconnect_notification_during_shutdown_does_not_raise(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """Bleak calls `_on_disconnected` synchronously, including as the loop
-    goes away -- scheduling there would raise inside its own callback."""
+    """Bleak calls `_on_disconnected` synchronously, also when the loop stops.
+    Then the schedule step would raise an error in the bleak callback."""
     mock_establish_connection.return_value = mock_bleak_client
     conn = ble.BleConnection(mock_device)
     await conn.connect()
@@ -615,11 +616,11 @@ async def test_disconnect_notification_during_shutdown_does_not_raise(
 async def test_debug_log_vdata_with_a_space(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """A JSON string value with a space in it is still one payload.
+    """A JSON string value that contains a space is still one payload.
 
-    Reachable through `set_virtual_data`: the grill echoes back what was
-    written, so a consumer storing any string with a space made this parse
-    raise `ValueError` inside the notification callback.
+    This can occur through `set_virtual_data`. The grill sends back the data
+    that was written. Thus, if a caller wrote a string with a space, this
+    parse raised `ValueError` in the notification callback.
     """
     mock_establish_connection.return_value = mock_bleak_client
     conn = ble.BleConnection(mock_device)
@@ -639,7 +640,7 @@ async def test_debug_log_vdata_with_a_space(
 async def test_debug_log_checksum_counts_the_whole_payload(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """A payload with a space is measured whole, not up to the first one."""
+    """The code measures all of a payload that has a space, not only the part before the space."""
     mock_establish_connection.return_value = mock_bleak_client
     conn = ble.BleConnection(mock_device)
     vdata_cb = mock.AsyncMock()
@@ -659,10 +660,10 @@ async def test_debug_log_checksum_counts_the_whole_payload(
 async def test_on_rpc_data_received_gives_up_on_an_empty_read(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """A read that returns nothing cannot make progress.
+    """A read that returns nothing cannot continue.
 
-    Without this the loop spins on the empty read forever, and because
-    nothing in it suspends, no other task on the event loop runs again.
+    Without this check, the loop reads empty data forever. The loop never
+    waits, so no other task on the event loop can run.
     """
     mock_establish_connection.return_value = mock_bleak_client
     conn = ble.BleConnection(mock_device, loop=asyncio.get_running_loop())
@@ -686,7 +687,7 @@ async def test_on_rpc_data_received_gives_up_on_an_empty_read(
 async def test_on_rpc_data_received_rejects_an_implausible_length(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """The length is whatever the notification claimed, up to 4 GiB."""
+    """The length comes from the notification, and can be up to 4 GiB."""
     mock_establish_connection.return_value = mock_bleak_client
     conn = ble.BleConnection(mock_device, loop=asyncio.get_running_loop())
     await conn.connect()
@@ -702,22 +703,22 @@ async def test_on_rpc_data_received_rejects_an_implausible_length(
 async def test_an_unsolicited_disconnect_releases_the_client(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """A dropped link has to look like a disconnect to the send path.
+    """For the send code, a connection that closed must look like a disconnect.
 
-    `_send_prepared_command` decides from `_ble_client` alone, so a client
-    left behind raises `BleakError` where an explicit `disconnect()` gives
-    `NotConnectedError`.
+    `_send_prepared_command` uses only `_ble_client` to decide. If the old
+    client stays, the code raises `BleakError`, but after `disconnect()` it
+    raises `NotConnectedError`.
     """
     mock_establish_connection.return_value = mock_bleak_client
     conn = ble.BleConnection(mock_device, loop=asyncio.get_running_loop())
     await conn.connect()
 
-    # Bleak calls this itself when the grill goes away.
+    # Bleak calls this itself when the grill disconnects.
     conn._on_disconnected(mock_bleak_client)
-    # Let the cleanup it schedules finish, so what follows is a fresh command
-    # rather than one caught by `_fail_pending_commands`.
+    # Let the cleanup task complete. Then the next command is a new command,
+    # not one that `_fail_pending_commands` fails.
     await asyncio.sleep(0)
-    # A real client refuses once the link is gone.
+    # A real client refuses after the connection closes.
     mock_bleak_client.write_gatt_char.side_effect = bleak.exc.BleakError(
         "Not connected"
     )
@@ -733,12 +734,12 @@ async def test_an_unsolicited_disconnect_releases_the_client(
 async def test_a_disconnect_for_a_replaced_client_is_ignored(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """A late callback for the previous client must not drop the live one."""
+    """A late callback for the previous client must not clear the current client."""
     mock_establish_connection.return_value = mock_bleak_client
     conn = ble.BleConnection(mock_device, loop=asyncio.get_running_loop())
     await conn.connect()
 
-    conn._on_disconnected(mock.Mock())  # some earlier client
+    conn._on_disconnected(mock.Mock())  # An earlier client.
 
     assert conn._ble_client is mock_bleak_client
 
@@ -749,10 +750,10 @@ async def test_a_disconnect_for_a_replaced_client_is_ignored(
 async def test_a_failed_start_notify_releases_the_connection(
     mock_device, mock_bleak_client, mock_establish_connection
 ):
-    """The connection succeeded, so nothing else will release it.
+    """The connection was made, so no other code will close it.
 
-    Each retry would otherwise burn a slot on an adapter that has few, and
-    the next `connect()` overwrites the only reference to it.
+    If not, each retry would use one of the few slots on the adapter, and the
+    next `connect()` would replace the only reference to it.
     """
     mock_establish_connection.return_value = mock_bleak_client
     mock_bleak_client.start_notify.side_effect = bleak.exc.BleakError("no notify")
@@ -767,25 +768,24 @@ async def test_a_failed_start_notify_releases_the_connection(
 
 
 async def test_a_drop_mid_send_raises_the_contract_error():
-    """`_ble_client` is checked outside the lock and was used inside it.
+    """Before, the code checked `_ble_client` outside the lock, and used it inside the lock.
 
-    `_on_disconnected` clears it, and every await between chunks is a
-    window -- a drop after the length header raised `AttributeError` on
-    `None` instead of the `NotConnectedError` the transport contract
-    promises.
+    `_on_disconnected` clears it, and it can change at each await between
+    chunks. A disconnect after the length header raised `AttributeError` on
+    `None`, not the `NotConnectedError` that the transport must raise.
     """
     conn = ble.BleConnection.__new__(ble.BleConnection)
     conn._lock = asyncio.Lock()
     client = mock.AsyncMock()
 
-    # Cleared before the send starts: the documented error.
+    # Cleared before the send starts: the documented error occurs.
     conn._ble_client = None
     with raises(NotConnectedError):
         await conn._send_prepared_command({"id": 1, "method": "M", "params": {}})
 
-    # The window itself: the disconnect callback fires after the length
-    # header goes out. The client bound under the lock finishes the send it
-    # started instead of dereferencing `None` on the next chunk.
+    # The problem case: the disconnect callback runs after the code sends
+    # the length header. The client that the code kept under the lock
+    # completes the send. The code does not use `None` for the next chunk.
     conn._ble_client = client
 
     async def write_and_drop(*args, **kwargs):
@@ -793,10 +793,11 @@ async def test_a_drop_mid_send_raises_the_contract_error():
 
     client.write_gatt_char = mock.AsyncMock(side_effect=write_and_drop)
     await conn._send_prepared_command({"id": 1, "method": "M", "params": {}})
-    assert client.write_gatt_char.await_count > 1  # header plus payload chunks
+    assert client.write_gatt_char.await_count > 1  # The header and the payload chunks.
 
-    # A drop the backend notices surfaces as bleak's own error on a dead
-    # client -- part of the send contract -- never as `AttributeError`.
+    # If the backend finds that the connection closed, bleak raises its own
+    # error on the closed client. The send is permitted to raise this error.
+    # It must never raise `AttributeError`.
     conn._ble_client = client
     client.write_gatt_char = mock.AsyncMock(
         side_effect=[None, bleak.exc.BleakError("disconnected")]
@@ -806,33 +807,33 @@ async def test_a_drop_mid_send_raises_the_contract_error():
 
 
 async def test_a_drop_mid_reply_abandons_the_read_cleanly():
-    """The receive path runs inside bleak's notification dispatch.
+    """The receive code runs in the bleak notification handler.
 
-    An exception there surfaces as an unhandled-task traceback rather than
-    reaching any caller -- a drop between chunks raised `AttributeError` on
-    `None`. Now the read is abandoned the way a truncated response already
-    is; `_on_disconnected` separately fails the command in flight.
+    An exception there shows as an unhandled task traceback, and no caller
+    gets it. Before, a disconnect between chunks raised `AttributeError` on
+    `None`. Now the code stops the read, as for a short response.
+    `_on_disconnected` fails the command that waits for the reply.
     """
     conn = ble.BleConnection.__new__(ble.BleConnection)
     conn._lock = asyncio.Lock()
     client = mock.AsyncMock()
 
-    # The stale-check window: cleared after the notification arrived but
-    # before the lock was taken. Nothing to read from; return, not raise.
+    # The client is cleared after the notification arrived, but before the
+    # code got the lock. There is nothing to read. Return, and do not raise.
     conn._ble_client = None
     await conn._on_rpc_data_received(None, bytearray(b"\x00\x00\x00\x05"))
 
-    # A drop that surfaces as bleak's error mid-read is abandoned the way a
-    # truncated response already is.
+    # If bleak raises its error during the read, the code stops the read, as
+    # for a short response.
     conn._ble_client = client
     client.read_gatt_char = mock.AsyncMock(
         side_effect=[b"x", bleak.exc.BleakError("disconnected")]
     )
     await conn._on_rpc_data_received(None, bytearray(b"\x00\x00\x00\x05"))
 
-    # The window itself: `_on_disconnected` clears `_ble_client` between
-    # chunks. The client bound under the lock finishes the read it started
-    # instead of dereferencing `None` on the next chunk.
+    # The problem case: `_on_disconnected` clears `_ble_client` between
+    # chunks. The client that the code kept under the lock completes the
+    # read. The code does not use `None` for the next chunk.
     conn._rpc_futures = {}
     conn._ble_client = client
     reply = b'{"id": 9}'
@@ -847,13 +848,13 @@ async def test_a_drop_mid_reply_abandons_the_read_cleanly():
 
 
 async def test_disconnect_fails_the_commands_in_flight():
-    """`disconnect()` must not leave callers waiting out their timeout.
+    """After `disconnect()`, callers must not wait for their full timeout.
 
-    Failing the in-flight commands was left entirely to bleak's
-    disconnected callback -- but when `client.disconnect()` itself raises
-    (caught and logged above), or on a backend that does not fire the
-    callback for a locally-initiated disconnect, nothing else fails them
-    and every caller waits the full 30s to learn nothing.
+    Before, only the bleak disconnect callback failed the commands that
+    waited for replies. But if `client.disconnect()` raises an error (the
+    code catches and logs it), or if the backend does not call the callback
+    for a disconnect that this code starts, no other code fails them. Then
+    each caller waits the full 30 s, and gets no result.
     """
     conn = ble.BleConnection.__new__(ble.BleConnection)
     conn._lock = asyncio.Lock()
@@ -864,15 +865,15 @@ async def test_disconnect_fails_the_commands_in_flight():
     conn._is_connected = True
     conn._reconnecting = False
     client = mock.AsyncMock()
-    # The nastier half: even the disconnect itself fails, so the
-    # disconnected callback certainly never fires.
+    # The worse case: the disconnect also fails, so the disconnect callback
+    # never runs.
     client.disconnect = mock.AsyncMock(
         side_effect=bleak.exc.BleakError("backend refused")
     )
     conn._ble_client = client
 
     cmd = asyncio.create_task(conn.send_command("PB.GetState", {}, timeout=30))
-    await asyncio.sleep(0.05)  # let it reach the wire and register its future
+    await asyncio.sleep(0.05)  # Let the command be sent and register its future.
 
     await conn.disconnect()
 

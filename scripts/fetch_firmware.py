@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Script that fetches the newest firmware files for a grill model.
+"""Script that downloads the newest firmware files for a grill model.
 
-Application credentials should be stored in a file called ".pitboss" in your
-home directory. The format is an INI style like this:
+Put the application credentials in a file with the name ".pitboss" in your
+home directory. Use the INI format, as in this example:
 
 [pitboss]
 username = email@address.com

@@ -1,32 +1,34 @@
-"""Test whether a control board accepts the remote power-on command.
+"""Tests if a control board accepts the remote power-on command.
 
-For https://github.com/dknowles2/ha-pitboss/issues/322, which reports that
-boards accept `FE0101FF` as the mirror of the `FE0102FF` we already send for
-off. pytboss declares no `turn-on` slug for any board, so it can only be sent
-as a raw hex command.
+This is for https://github.com/dknowles2/ha-pitboss/issues/322. That issue
+reports that boards accept `FE0101FF` to turn on, as they accept `FE0102FF`
+(which we already send) to turn off. pytboss has no `turn-on` slug for any
+board. Thus, the script must send it as a raw hex command.
 
-**This lights a grill.** Not a diagnostic that reads something: a command that
-starts a fire in an appliance. The script is built so that cannot happen by
-accident, and so that a run which does light one tells you what happened.
+**This starts a grill.** It does not only read data. It sends a command that
+starts a fire. The script makes sure that this cannot occur by accident. If
+it does start a grill, it tells you what occurred.
 
     # Read-only. Reports whether ignition would be permitted, sends nothing.
     uv run python -m scripts.try_remote_start --model PBV4PS2
 
-    # Actually send it. Asks you to type a phrase; there is no --yes.
+    # Really send it. You must type a phrase. There is no --yes option.
     uv run python -m scripts.try_remote_start --model PBV4PS2 --ignite
 
-    # Send the shutdown command. No confirmation -- off is the safe direction.
+    # Send the shutdown command. No confirmation, because off is the safe direction.
     uv run python -m scripts.try_remote_start --model PBV4PS2 --shutdown
 
-Before igniting anything, from the issue and the vendor's own manuals: start a
-pellet grill **with the lid open** and the burn pot clear of unburned pellets.
-Pellets that accumulate unburned can deflagrate when they finally catch. Stand
-at the grill. Do not run this from another room to see if it works.
+Before you start a grill (from the issue and the vendor's manuals): start a
+pellet grill **with the lid open**, and make sure that there are no unburned
+pellets in the burn pot. If unburned pellets collect, they can burn very
+quickly when they catch fire. Stand at the grill. Do not run this script from
+a different room to see if it works.
 
-The pre-flight refuses on the same conditions ha-pitboss#322 proposes gating a
-service on -- already on, disconnected, or any of `noPellets`, `highTempErr`,
-`erL`, `fanErr`, `motorErr`, `hotErr`. Those are the states where lighting a
-grill is a bad idea rather than merely unsupported.
+The script does safety checks first. It refuses in the same conditions that
+ha-pitboss#322 proposes for a service: the grill is already on, the grill is
+disconnected, or one of `noPellets`, `highTempErr`, `erL`, `fanErr`,
+`motorErr`, `hotErr` is set. In these conditions, it is dangerous to start the
+grill.
 """
 
 import argparse
@@ -40,7 +42,7 @@ from pytboss import api
 from pytboss.grills import StateDict
 
 POWER_ON = "FE0101FF"
-"""The command under test. `FE0102FF` is the off mirror pytboss already sends."""
+"""The command to test. pytboss already sends `FE0102FF` to turn the grill off."""
 
 BLOCKING_FLAGS = (
     ("noPellets", "the hopper reports no pellets"),
@@ -55,7 +57,7 @@ CONFIRM_PHRASE = "light the grill"
 
 
 def _control_board_prefixes() -> frozenset[str]:
-    """Board names from the definitions, for matching BLE local names."""
+    """Returns the board names from the model data, to compare with BLE local names."""
     raw = json.loads(resources.files("pytboss").joinpath("grills.json").read_text())
     return frozenset(raw["control_boards"])
 
@@ -87,7 +89,7 @@ async def _find_grill(name_hint: str, timeout: float) -> Any:
 
 
 def _describe(state: StateDict) -> None:
-    """Print the state that bears on whether it is safe to light."""
+    """Prints the state fields that show if it is safe to start the grill."""
     unit = "F" if state.get("isFahrenheit", True) else "C"
     fields = [
         ("moduleIsOn", "grill running"),
@@ -110,7 +112,7 @@ def _describe(state: StateDict) -> None:
 
 
 def _blockers(state: StateDict) -> list[str]:
-    """Reasons not to light this grill right now."""
+    """Returns the reasons not to start this grill now."""
     reasons: list[str] = []
     if state.get("moduleIsOn"):
         reasons.append("the grill is already on")
@@ -121,7 +123,7 @@ def _blockers(state: StateDict) -> list[str]:
 
 
 def _confirm() -> bool:
-    """Require a typed phrase. Deliberately not scriptable."""
+    """Asks the user to type a phrase. A script cannot do this, on purpose."""
     print()
     print("=" * 72)
     print("  This sends FE0101FF, which LIGHTS THE GRILL.")
@@ -142,7 +144,7 @@ def _confirm() -> bool:
 
 
 async def _watch(boss: api.PitBoss, seconds: int) -> None:
-    """Report what the grill does after the command, so you have evidence."""
+    """Reports what the grill does after the command, so that you have a record."""
     print(
         f"\nWatching for {seconds}s. Ctrl-C to stop watching (does not stop the grill)."
     )
@@ -215,9 +217,9 @@ async def _main(args: argparse.Namespace) -> int:
             return 1
 
         print(f"\nSending {POWER_ON}...")
-        # No public wrapper: no board declares a `turn-on` slug, which is the
-        # whole point of the issue. This is the raw-hex path pytboss uses
-        # internally for every command it does declare.
+        # `PitBoss.turn_grill_on()` sends the same command. This script sends
+        # the raw hex value, so that the command that it prints is always the
+        # command that it sends.
         result = await boss._send_hex_command(POWER_ON)
         print(f"Accepted by the RPC layer: {result!r}")
         print("That the call returned does not mean the grill lit. Watching.")

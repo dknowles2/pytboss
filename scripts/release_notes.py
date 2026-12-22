@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Prepares Release Drafter's notes for Claude, and assembles the result.
+"""Prepares the Release Drafter notes for Claude, and makes the final notes.
 
-Release Drafter's output is the authoritative list of what merged, so it is
-kept verbatim (credits included) beneath whatever summary Claude writes.
+The Release Drafter output is the correct list of the merged changes. Thus,
+the script keeps it with no changes (also the credits), below the summary
+that Claude writes.
 """
 
 import argparse
@@ -13,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# Dependabot pastes whole upstream changelogs into its descriptions.
+# Dependabot puts full changelogs from other projects into its descriptions.
 MAX_BODY_CHARS = 4000
 
 _PR_RE = re.compile(r"^\* .*\(#(\d+)\)", re.MULTILINE)
@@ -21,12 +22,12 @@ _TITLE_RE = re.compile(r"\A\s*## What.s Changed\s*")
 
 
 def pr_numbers(notes: str) -> list[int]:
-    """Returns the pull requests listed in Release Drafter's notes, in order."""
+    """Returns the pull requests in the Release Drafter notes, in order."""
     return [int(n) for n in _PR_RE.findall(notes)]
 
 
 def describe_pr(pr: dict[str, Any]) -> str:
-    """Renders one pull request, as returned by `gh pr view`, for Claude."""
+    """Formats one pull request (from `gh pr view`) for Claude."""
     labels = ", ".join(label["name"] for label in pr["labels"]) or "none"
     files = "\n".join(f"- {f['path']}" for f in pr["files"])
     body = pr["body"].strip()
@@ -41,7 +42,7 @@ def describe_pr(pr: dict[str, Any]) -> str:
 
 
 def assemble(summary: str, notes: str) -> str:
-    """Puts Claude's summary above the collapsed list of pull requests."""
+    """Puts the Claude summary above the list of pull requests (which is collapsed)."""
     changes = _TITLE_RE.sub("", notes.replace("\r\n", "\n")).strip()
     return (
         f"{summary.strip()}\n\n"

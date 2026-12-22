@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Summarises what a grills.json refresh adds or removes, as markdown.
+"""Shows, as markdown, the items that an update of grills.json adds or removes.
 
-Used for both the commit message of a local update and the body of the pull
-request the sync workflow opens, so that a definitions change says which models
-and boards it affects rather than only that something changed.
+The commit message of a local update and the description of the pull request
+from the update workflow both use this script. Thus, a change to the data
+shows which models and boards it changes, not only that something changed.
 
 Run with python3 -m scripts.grills_diff [--fields] <old.json> <new.json>
 
-With --fields, it also gives the definition of each addition and every field
-that changed on existing models and boards, grouping the ones that changed
-identically. That is the input Claude summarises in
+With --fields, it also shows the data of each new item, and each field that
+changed on existing models and boards. Changes that are the same are shown
+together. Claude writes a summary of this output in
 .github/workflows/describe-grills-pr.yml.
 """
 
@@ -26,10 +26,11 @@ _MISSING = object()
 
 
 def _section(path: str, section: str) -> dict[str, Any]:
-    """Returns one section of a definitions file, keyed by name.
+    """Returns one section of a data file, with the name as the key.
 
-    Files predating the split into `grills` and `control_boards` are a flat map
-    of models, so treat one as its own grills section and as having no boards.
+    Files from before the split into `grills` and `control_boards` are one flat
+    dict of models. For those files, use the full file as the grills section, with
+    no boards.
     """
     with open(path) as f:
         data: dict[str, Any] = json.load(f)
@@ -39,7 +40,7 @@ def _section(path: str, section: str) -> dict[str, Any]:
 
 
 def _names(path: str, section: str) -> set[str]:
-    """Returns the names in one section of a definitions file."""
+    """Returns the names in one section of a data file."""
     return set(_section(path, section))
 
 
@@ -56,10 +57,10 @@ def summarize(old_path: str, new_path: str) -> str:
                 lines += [heading, ""]
                 lines += [f"* {name}" for name in names]
                 lines += [""]
-    # No surrounding blank lines: the caller decides how this sits in a commit
-    # message or a pull request body, and a trailing newline here would be
-    # eaten by command substitution anyway, leaving the last bullet to run into
-    # whatever follows it.
+    # Do not add blank lines before or after. The caller decides the layout in
+    # a commit message or a pull request description. Also, shell command
+    # substitution removes a newline at the end. Then the last list item would
+    # join the text after it.
     return "\n".join(lines).strip()
 
 
@@ -77,24 +78,25 @@ def _changes(old: Any, new: Any, path: str = "") -> Iterator[tuple[str, Any, Any
 
 
 def _describe(old: Any, new: Any) -> list[str]:
-    """Returns the lines showing one field's change."""
+    """Returns the lines that show the change to one field."""
     if old is _MISSING:
         return [f"Added: {json.dumps(new)}"]
     if new is _MISSING:
         return [f"Removed, was: {json.dumps(old)}"]
     if isinstance(old, str) and isinstance(new, str) and "\n" in old + new:
-        # Parsing routines are whole JavaScript functions; show what moved
-        # within one rather than both copies in full.
+        # Parsing code is a full JavaScript function. Show only the lines that
+        # changed, not the two full copies.
         diff = difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="")
         return ["````diff", *diff, "````"]
     return [f"Was: {json.dumps(old)}", f"Now: {json.dumps(new)}"]
 
 
 def summarize_fields(old_path: str, new_path: str) -> str:
-    """Returns every name and field changed, as markdown.
+    """Returns, as markdown, each name and field that changed.
 
-    Identical changes are reported once with the names they apply to, since a
-    vendor schema change otherwise repeats itself for every model.
+    The code shows each change only one time, with the names that it applies
+    to. If not, a change to the vendor's data format would repeat for each
+    model.
     """
     lines: list[str] = []
     if names := summarize(old_path, new_path):

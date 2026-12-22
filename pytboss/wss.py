@@ -25,9 +25,9 @@ _MAX_BACKOFF_TIME = 30.0
 class WebSocketConnection(Transport):
     """WebSocket transport for PitBoss grills.
 
-    Unlike `pytboss.ble.BleConnection`, this transport automatically
-    reconnects with exponential backoff (up to `_MAX_BACKOFF_TIME` seconds
-    between attempts) if the connection drops.
+    If the connection closes, this transport reconnects automatically.
+    `pytboss.ble.BleConnection` does not do this. The time between attempts
+    doubles each time, up to `_MAX_BACKOFF_TIME` seconds.
     """
 
     def __init__(
@@ -40,56 +40,58 @@ class WebSocketConnection(Transport):
     ):
         """Initializes a WebSocketConnection.
 
-        :param grill_id: The unique grill identifier.
-        :param session: An aiohttp ClientSession to use. If `None`, one will be created.
-        :param loop: An asyncio loop to use. If `None`, the default loop will be used.
-        :param app_id: A unique identifier for this client session. If None,
-            one will be generated automatically.
-        :param base_url: Base URL to use for connections.
+        :param grill_id: The unique ID of the grill.
+        :param session: The aiohttp ClientSession to use. If `None`, the code makes one.
+        :param loop: The asyncio loop to use. If `None`, the code uses the default loop.
+        :param app_id: A unique ID for this client session. If None, the code
+            makes one automatically.
+        :param base_url: The base URL for connections.
         """
         super().__init__(loop=loop)
-        # A caller's session is theirs to close. Only one we made ourselves is
-        # ours, and `connect()` rebuilds it, so this transport is reusable
-        # after `disconnect()`.
+        # The caller must close a session that the caller gave. This code
+        # closes only a session that it made. `connect()` makes the session
+        # again, so you can use this transport again after `disconnect()`.
         self._session = session
         self._session_owned = session is None
-        self._sock_lock = Lock()  # Protects access to self._sock operations
+        self._sock_lock = Lock()  # Lets only one operation on self._sock run at a time.
         self._sock: ClientWebSocketResponse | None = None
         self._url = f"{base_url}/to/{grill_id}"
         self._app_id = app_id or str(uuid4()).split("-")[-1]
         self._subscribe_task: Task | None = None
-        # Callbacks are delivered from their own task, fed by this queue, so
-        # the read loop never awaits user code. A callback that issues an
-        # RPC otherwise waits on a reply only the read loop it is blocking
-        # can deliver -- burning the command's whole timeout -- and every
-        # state update queues behind it. Rebuilt on each connect so a stale
-        # frame from a previous session is never delivered into a new one.
+        # A separate task calls the callbacks. This queue gives the data to
+        # that task. Thus, the read loop never waits for user code. If it
+        # did, a callback that sends an RPC would wait for a reply that only
+        # the read loop can give, but the read loop waits for the callback.
+        # The command would wait for its full timeout, and all state updates
+        # would wait after it. The code makes a new queue at each connect,
+        # so that an old message from a previous session never goes to a new
+        # session.
         self._callback_queue: Queue[tuple[str, Any]] = Queue()
         self._dispatch_task: Task | None = None
         self._subscribed = Event()
         self._stopping = Event()
         self._keep_running = False
         self._connect_task: Task | None = None
-        # Whether the cancellation about to arrive is ours. `_keep_running`
-        # cannot answer that: the wind-down clears it before cancelling, so
-        # during a disconnect it reads False whoever did the cancelling.
+        # True if this code started the next cancellation. `_keep_running`
+        # cannot tell us this. The stop code clears it before it cancels the
+        # task. Thus, during a disconnect it is False, whatever code cancelled.
         self._handshake_cancelled = False
-        # Serializes connect/disconnect. Opening a socket is an await, so two
-        # callers otherwise both pass the wind-down check, both open one, and
-        # the second assignment orphans the first -- along with its task,
-        # which `disconnect()` can no longer reach. Distinct from
-        # `_sock_lock`, which serializes sends.
+        # Lets only one connect or disconnect run at a time. The code awaits
+        # while it opens a socket. Without this lock, two callers can both
+        # pass the check, and both open a socket. Then the second socket
+        # replaces the first. The first socket and its task stay open, and
+        # `disconnect()` cannot find them. This lock is different from
+        # `_sock_lock`, which lets only one send run at a time.
         self._lifecycle_lock = Lock()
 
     async def connect(self) -> None:
         """Starts the connection to the device.
 
-        Reusable: a transport that has been disconnected can be connected
-        again, and calling this twice does not strand the first subscribe
-        task.
+        You can call this again after a disconnect. If you call it two times,
+        the first subscribe task does not stay open with no reference.
 
-        :raise pytboss.exceptions.NotConnectedError: If a session was supplied
-            by the caller and has since been closed.
+        :raise pytboss.exceptions.NotConnectedError: If the caller gave a
+            session, and that session is now closed.
         """
         self._check_not_reentrant()
         async with self._lifecycle_lock:
@@ -101,11 +103,11 @@ class WebSocketConnection(Transport):
             if not self._session_owned:
                 raise NotConnectedError("The session given to this transport is closed")
             self._session = ClientSession(loop=self._loop)
-        # Run as a task for the same reason the reconnect loop runs its own:
-        # no flag reaches a handshake in flight. `disconnect()` cancels
-        # `_connect_task` *before* taking the lifecycle lock -- the lock this
-        # call is holding -- so a caller is not parked behind a stalled
-        # handshake for aiohttp's full session timeout.
+        # Run this as a task, for the same reason that the reconnect loop
+        # uses a task: a flag cannot stop a handshake that is in progress.
+        # `disconnect()` cancels `_connect_task` *before* it gets the
+        # lifecycle lock (which this call holds). Thus, a caller does not
+        # wait for a stopped handshake for the full aiohttp session timeout.
         self._connect_task = self._loop.create_task(self._ws_connect())
         try:
             self._sock = await self._connect_task
@@ -115,10 +117,10 @@ class WebSocketConnection(Transport):
             self._subscribe_task = self._loop.create_task(self._subscribe())
             self._dispatch_task = self._loop.create_task(self._dispatch_callbacks())
         except BaseException as ex:
-            # The rollback `http.connect()` already has: a failed or
-            # cancelled connect must not leak the session this call opened.
-            # A config flow constructing a fresh transport per attempt
-            # otherwise leaks one per retry.
+            # This is the same cleanup as in `http.connect()`. If a connect
+            # fails or is cancelled, the session that this call opened must
+            # be closed. If not, a config flow that makes a new transport
+            # for each attempt leaves one session open for each retry.
             if self._session_owned and self._session is not None:
                 if not self._session.closed:
                     await self._session.close()
@@ -134,13 +136,14 @@ class WebSocketConnection(Transport):
         await self._subscribed.wait()
 
     def _check_not_reentrant(self) -> None:
-        """Refuse a lifecycle call made from a callback we are dispatching.
+        """Refuses a connect or disconnect from a callback that this code is calling.
 
-        Awaiting the subscribe task from inside itself never returns, so say
-        so rather than hang. Checked *before* the lifecycle lock is taken:
-        past it, the caller would block on the lock while whoever holds the
-        lock awaits the very subscribe task this caller is running on -- a
-        deadlock the guard exists to prevent, not cause.
+        If the subscribe task awaits itself, it never returns. Thus, the code
+        raises an error, and does not stop. The code checks *before* it gets
+        the lifecycle lock. After that point, the caller would wait for the
+        lock, while the lock holder waits for the subscribe task that this
+        caller runs on. That is a deadlock. This check must prevent it, not
+        cause it.
         """
         current = asyncio.current_task()
         if current is not None and (
@@ -151,36 +154,36 @@ class WebSocketConnection(Transport):
             )
 
     async def _stop_subscribing(self) -> None:
-        """Wind down a running subscribe task, if there is one."""
+        """Stops the subscribe task, if it runs."""
         if self._subscribe_task is None:
             return
         self._check_not_reentrant()
         self._keep_running = False
         self._stopping.set()
-        # The handshake is the one await neither flag reaches -- aiohttp
-        # offers no way to interrupt `ws_connect` -- so it is cancelled
-        # directly. The subscribe task itself is still awaited rather than
-        # cancelled, so the `_fail_pending_commands()` below its read loop
-        # still runs and in-flight commands fail now instead of timing out.
+        # A flag cannot stop the handshake, because aiohttp cannot
+        # interrupt `ws_connect`. Thus, the code cancels the handshake
+        # directly. The code awaits the subscribe task, and does not cancel
+        # it. Thus, `_fail_pending_commands()` after its read loop runs, and
+        # commands that wait for replies fail now, not after a timeout.
         if self._connect_task is not None:
             self._handshake_cancelled = True
             self._connect_task.cancel()
         if self._sock is not None and not self._sock.closed:
             await self._sock.close()
         try:
-            # A task that died re-raises here. Letting that propagate made
-            # `disconnect()` fail the same way on every call, forever, and
-            # the lines below -- clearing state, and in `disconnect()`'s
-            # case closing an owned session -- never ran.
+            # A task that failed raises its error again here. Before, the
+            # code did not catch it. Then `disconnect()` failed the same way
+            # on all later calls, and the lines below (which clear the state,
+            # and close the session that this code made) never ran.
             await self._subscribe_task
         except asyncio.CancelledError:
-            # The subscribe task ended *cancelled* -- an outside cancellation
-            # (a shutdown sweep, a test harness reaping tasks), not our own
-            # caller being cancelled. `except Exception` does not catch this,
-            # so it used to escape `disconnect()` into a caller that never
-            # asked to be cancelled, and skipped the dispatch cancel and the
-            # owned-session close below. Distinguished from a cancellation
-            # aimed at *this* task, which must still be honoured.
+            # Other code *cancelled* the subscribe task (for example, a
+            # shutdown, or a test harness that stops tasks). Our caller was not
+            # cancelled. `except Exception` does not catch this. Before, the
+            # error went from `disconnect()` to a caller that did not ask for
+            # a cancel. Also, the code below did not cancel the dispatch task
+            # or close the session. A cancel of *this* task is different, and
+            # the code must still raise it.
             task = asyncio.current_task()
             if task is not None and task.cancelling() > 0:
                 raise
@@ -189,13 +192,13 @@ class WebSocketConnection(Transport):
             _LOGGER.exception("Subscribe task ended with an unhandled error")
         finally:
             self._subscribe_task = None
-            # The event means "the loop is reading". Left set, the next
-            # `connect()` returns before that is true again.
+            # The event means "the loop reads data". If it stays set, the
+            # next `connect()` returns before the loop reads again.
             self._subscribed.clear()
         if self._dispatch_task is not None:
-            # Cancelled rather than drained: draining means awaiting user
-            # callbacks, and a stuck callback would turn `disconnect()` into
-            # exactly the hang this task exists to prevent.
+            # Cancel the task. Do not wait for the queue to empty. To empty it,
+            # the code must await user callbacks. If a callback stops, then
+            # `disconnect()` also stops. This task exists to prevent that.
             self._dispatch_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self._dispatch_task
@@ -204,14 +207,14 @@ class WebSocketConnection(Transport):
     async def disconnect(self) -> None:
         """Stops the connection to the device.
 
-        Also closes the underlying aiohttp session if it was created
-        internally (i.e. no `session` was passed to `__init__`), and waits
-        for the background reconnect/subscribe task to finish.
+        If this code made the aiohttp session (you did not give a `session` to
+        `__init__`), this also closes it. It also waits until the background
+        reconnect and subscribe task stops.
         """
         self._check_not_reentrant()
-        # Cancelled before taking the lock: a `connect()` parked in its
-        # handshake is HOLDING the lock, so waiting for it first means
-        # waiting out aiohttp's session timeout before this could act.
+        # Cancel before the code gets the lock. A `connect()` that waits in
+        # its handshake HOLDS the lock. If this code waited for the lock
+        # first, it would wait for the full aiohttp session timeout.
         if (handshake := self._connect_task) is not None:
             self._handshake_cancelled = True
             handshake.cancel()
@@ -219,10 +222,10 @@ class WebSocketConnection(Transport):
             await self._disconnect_locked()
 
     async def _disconnect_locked(self) -> None:
-        # Wakes the subscribe task if it is waiting out a reconnect backoff;
-        # otherwise this call blocks for the remainder of that sleep.
+        # Wakes the subscribe task if it waits before a reconnect. If not,
+        # this call waits until the end of that sleep.
         await self._stop_subscribing()
-        # Only a session we created is ours to close.
+        # Close only a session that this code made.
         if self._session_owned and self._session is not None:
             if not self._session.closed:
                 await self._session.close()
@@ -235,12 +238,12 @@ class WebSocketConnection(Transport):
         try:
             return await self._session.ws_connect(self._url)
         except (ClientError, OSError, TimeoutError) as ex:
-            # Everything the network can do here means the same thing: the
-            # grill cannot be reached right now. Mapping only the handshake
-            # error left `ClientConnectorError` -- what an offline relay or a
-            # dropped network actually raises -- escaping the reconnect
-            # loop's `except GrillUnavailable`, ending the automatic
-            # reconnection this class promises.
+            # All network errors here mean the same thing: the code cannot get
+            # to the grill now. Before, the code changed only the handshake
+            # error. Then `ClientConnectorError` (the error from a server that
+            # is offline, or from a network that stops) was not caught by
+            # `except GrillUnavailable` in the reconnect loop. This stopped the
+            # automatic reconnect that this class must do.
             _LOGGER.debug("Failed to connect: %s", ex)
             raise GrillUnavailable(str(ex)) from ex
 
@@ -256,9 +259,10 @@ class WebSocketConnection(Transport):
                     self._sock = await self._connect_task
                 except asyncio.CancelledError:
                     if not self._handshake_cancelled:
-                        # Not ours: a caller's timeout, or a shutdown.
-                        # Swallowing it would hand back a clean return to
-                        # someone who asked for a bound and did not get one.
+                        # This code did not start this cancel. It is a
+                        # timeout of the caller, or a shutdown. If the code
+                        # ignored it, the caller would get a normal return,
+                        # but its timeout would not work.
                         raise
                     break
                 except GrillUnavailable as ex:
@@ -270,14 +274,14 @@ class WebSocketConnection(Transport):
                     continue
                 finally:
                     self._connect_task = None
-                    # Cleared here rather than in the handler, so a cancel
-                    # that never landed -- the handshake finished first --
-                    # cannot make the next one look like ours.
+                    # Clear the flag here, not in the handler. If a cancel
+                    # did not occur (because the handshake completed first),
+                    # the next cancel must not look like this code started it.
                     self._handshake_cancelled = False
                 if not self._keep_running:
-                    # The handshake won the race against the wind-down that
-                    # tried to cancel it. Without this the socket it just
-                    # opened is served as though nothing had been asked.
+                    # The handshake completed before the stop code could
+                    # cancel it. Without this code, the new socket would be
+                    # used as if no stop was requested.
                     if self._sock is not None and not self._sock.closed:
                         await self._sock.close()
                     self._sock = None
@@ -290,11 +294,11 @@ class WebSocketConnection(Transport):
                 _LOGGER.debug("Waiting for payloads")
                 self._subscribed.set()
                 async for msg in self._sock:
-                    # One bad payload or subscriber must not tear down the
-                    # stream: an exception escaping this loop would end the
-                    # task, and with it the automatic reconnects this class
-                    # promises, while leaving in-flight commands to wait out
-                    # their full timeout.
+                    # One bad payload or subscriber must not stop the
+                    # stream. An exception from this loop would stop the
+                    # task. Then the automatic reconnects of this class
+                    # would stop, and commands that wait for replies would
+                    # wait for their full timeout.
                     if msg.type is not WSMsgType.TEXT:
                         _LOGGER.debug("Ignoring %s frame", msg.type.name)
                         continue
@@ -319,10 +323,10 @@ class WebSocketConnection(Transport):
         )
 
     async def _backoff_wait(self, backoff: float) -> None:
-        """Wait out a reconnect backoff.
+        """Waits for the time before a reconnect.
 
-        Interruptible: `disconnect()` sets `_stopping` so it does not have to
-        wait for the remainder of the backoff, which reaches
+        `disconnect()` can stop the wait. It sets `_stopping`, so that it does
+        not have to wait for the rest of the time. The time can be up to
         `_MAX_BACKOFF_TIME` seconds.
         """
         with suppress(TimeoutError):
@@ -330,15 +334,16 @@ class WebSocketConnection(Transport):
                 await self._stopping.wait()
 
     async def _dispatch_callbacks(self) -> None:
-        """Deliver state and vdata payloads from the read loop's queue.
+        """Gives the state and vdata payloads from the read loop queue to the callbacks.
 
-        On its own task so the read loop never awaits user code. A callback
-        that issues an RPC otherwise waits on a reply that only the read
-        loop it is blocking can deliver -- the command burns its whole
-        timeout with the answer sitting unread in the socket, and every
-        state update queues behind it. A single consumer keeps delivery in
-        arrival order. Cancelled by the wind-down; one failing callback is
-        logged and must not starve the rest.
+        This runs in a separate task, so that the read loop never waits for
+        user code. If it did, a callback that sends an RPC would wait for a
+        reply that only the read loop can give, but the read loop waits for
+        the callback. The command would wait for its full timeout while the
+        reply stays in the socket, and all state updates would wait after it.
+        One task gives the payloads in the order that they arrived. The stop
+        code cancels this task. If one callback fails, the code logs the
+        error, and the other callbacks must still run.
         """
         while True:
             kind, payload = await self._callback_queue.get()
@@ -351,7 +356,8 @@ class WebSocketConnection(Transport):
             except Exception:
                 _LOGGER.exception("Error in %s callback for: %s", kind, payload)
             finally:
-                # So `join()` can observe delivery, not just consumption.
+                # This lets `join()` wait until the callback is complete, not only
+                # until the item is removed from the queue.
                 self._callback_queue.task_done()
 
     async def _handle_message(self, payload: dict[str, Any]) -> None:
@@ -364,14 +370,14 @@ class WebSocketConnection(Transport):
             return
 
         if "status" in payload:
-            # Virtual data rides on the status push rather than arriving on a
-            # frame of its own. The firmware builds one object and attaches it
-            # only when there is something to send::
+            # Virtual data comes in the status update. It does not have its
+            # own message. The firmware makes one object, and adds the virtual
+            # data only when there is data to send::
             #
             #     let data = {id: -1, src: deviceId, status: wsStatus};
             #     if (sendVData === true && vData !== null) { data.data = vData; }
             #
-            # so it has to be picked up here, before returning.
+            # Thus, the code must get it here, before it returns.
             if (vdata := payload.get("data")) is not None and self._vdata_callback:
                 self._callback_queue.put_nowait(("vdata", vdata))
             if not self._state_callback:
@@ -382,15 +388,16 @@ class WebSocketConnection(Transport):
                 and isinstance(frames[0], str)
                 and (frames[0][:4] == "FE0C")
             ):
-                # The firmware builds this array conditionally -- a frame is
-                # pushed only if it is non-empty, and `sendMCUCommand` blanks
-                # both frames on every command, refilled one packet at a
-                # time. So a push carrying only the temperatures frame is
-                # producible, right in the window after a user-issued
-                # command, and positional unpacking would hand it over as
-                # the *status* payload -- where every board's status routine
-                # requires an FE0B prefix and returns nothing. Routed by the
-                # frame's own prefix instead, the way `ble` already does.
+                # The firmware adds a message to this array only if the
+                # message is not empty. `sendMCUCommand` clears the two
+                # messages at each command, and the firmware sets them again
+                # one packet at a time. Thus, an update can contain only the
+                # temperatures message, just after a user sends a command.
+                # If the code used the position in the array, it would give
+                # that message as the *status* payload. But the status code
+                # of all boards needs the FE0B prefix, and returns nothing
+                # for other data. Thus, the code uses the prefix of each
+                # message to sort it, as `ble` does.
                 self._callback_queue.put_nowait(("status", (None, frames[0])))
                 return
             self._callback_queue.put_nowait(("status", tuple(frames)))
@@ -401,16 +408,16 @@ class WebSocketConnection(Transport):
             return
 
     def is_connected(self) -> bool:
-        """Whether the device is currently connected."""
+        """Returns True if the device is connected."""
         return self._sock is not None and not self._sock.closed
 
     async def _send_prepared_command(self, cmd: dict) -> None:
         cmd["app_id"] = self._app_id
         _LOGGER.debug("Sending command: %s", cmd)
         async with self._sock_lock:
-            # Re-read under the lock: the subscribe loop clears `_sock` when
-            # the stream ends, so a check made before acquiring the lock can
-            # be stale by the time the send happens.
+            # Read the socket again while the code holds the lock. The
+            # subscribe loop clears `_sock` when the stream ends. Thus, a
+            # check before the lock can be old when the send occurs.
             sock = self._sock
             if sock is None or sock.closed:
                 raise NotConnectedError

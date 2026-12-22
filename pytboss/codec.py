@@ -1,26 +1,26 @@
-"""Encoding & decoding routines."""
+"""Functions to encode and decode data."""
 
 from math import floor
 from random import randint
 
 KEY = [0x8F, 0x80, 0x19, 0xCF, 0x77, 0x6C, 0xFE, 0xB7]
-"""Key the firmware uses for the grill password."""
+"""The key that the firmware uses for the grill password."""
 
 WIFI_KEY = [0x8F, 0x80, 0x27, 0xCF, 0x41, 0x6C, 0x45, 0xB7]
-"""Key the firmware uses for the WiFi password, in `PB.SetWifiCredentials`.
+"""The key that the firmware uses for the WiFi password, in `PB.SetWifiCredentials`.
 
-Deliberately a second key rather than a reuse of `KEY`: the two differ in
-bytes 2, 4, 6 and 7, and the firmware passes each only to its own handler.
-Neither is time-varied -- only `timed_key()` folds the uptime in.
+This is a different key from `KEY`, on purpose. Bytes 2, 4, 6 and 7 are
+different. The firmware uses each key only in its own handler. The two keys do
+not change with time. Only `timed_key()` adds the uptime.
 """
 
 PADDING_LEN = 16
 
 
 def timed_key(uptime: float) -> list[int]:
-    """Port of getCodecKey() from the PB firmware."""
+    """A copy of getCodecKey() from the PitBoss firmware, in Python."""
     ret = []
-    n = floor(max(uptime - 5, 0) / 10)  # 10 second buffer
+    n = floor(max(uptime - 5, 0) / 10)  # The key changes each 10 seconds.
     key = KEY.copy()
     while len(key) > 1:
         v = key.pop(n % len(key))
@@ -31,7 +31,7 @@ def timed_key(uptime: float) -> list[int]:
 
 
 def encode(data: bytes, *, key: list[int] = KEY) -> bytes:
-    """Port of the encoding portion of codec() from the PB firmware."""
+    """A copy of the encode part of codec() from the PitBoss firmware, in Python."""
     data = bytes([randint(0, 254) for _ in range(PADDING_LEN)]) + b"\xff" + data
     ret = bytearray()
     key = key.copy()
@@ -45,7 +45,7 @@ def encode(data: bytes, *, key: list[int] = KEY) -> bytes:
 
 
 def decode(data: bytes, *, key: list[int] = KEY) -> bytes:
-    """Port of the decoding portion of codec() from the PB firmware."""
+    """A copy of the decode part of codec() from the PitBoss firmware, in Python."""
     ret = bytearray()
     key = key.copy()
     for i in range(len(data)):

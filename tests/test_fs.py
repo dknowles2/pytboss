@@ -54,8 +54,8 @@ async def test_get_file_content_multiple_chunks(fs: FileSystem, conn: AsyncMock)
 async def test_get_file_content_multibyte_split_across_chunks(
     fs: FileSystem, conn: AsyncMock
 ):
-    """A multi-byte character on the chunk boundary must survive the read."""
-    content = ("x" * 511 + "é" + "y").encode("utf-8")  # é spans bytes 511-512
+    """A multi-byte character between two chunks must be correct after the read."""
+    content = ("x" * 511 + "é" + "y").encode("utf-8")  # é is in bytes 511-512.
     conn.send_command.side_effect = [
         {"data": b64encode(content[:512]).decode(), "left": len(content) - 512},
         {"data": b64encode(content[512:]).decode(), "left": 0},
@@ -64,7 +64,7 @@ async def test_get_file_content_multibyte_split_across_chunks(
 
 
 async def test_set_file_content(fs: FileSystem, conn: AsyncMock):
-    """The RPC takes base64: the device declares `data` as `%V`."""
+    """The RPC needs base64. The device gives the type of `data` as `%V`."""
     conn.send_command.return_value = {}
     assert await fs.set_file_content("test.txt", "data", True) == {}
     conn.send_command.assert_awaited_once_with(
@@ -80,8 +80,8 @@ async def test_set_file_content(fs: FileSystem, conn: AsyncMock):
 async def test_set_file_content_round_trips_through_get(
     fs: FileSystem, conn: AsyncMock
 ):
-    """What Put sends must be what Get decodes, or writes land corrupted."""
-    content = "héllo wörld"  # multi-byte, so a raw write would not survive
+    """Get must decode what Put sends. If not, the written data is corrupted."""
+    content = "héllo wörld"  # Multi-byte, so a raw write would corrupt it.
     conn.send_command.return_value = {}
     await fs.set_file_content("test.txt", content, False)
     sent = conn.send_command.await_args.args[1]["data"]
@@ -115,10 +115,10 @@ async def test_delete_file(fs: FileSystem, conn: AsyncMock):
 async def test_get_file_content_follows_what_the_device_actually_sent(
     fs: FileSystem, conn: AsyncMock
 ):
-    """The reply is bounded by the RPC frame size, not by what we asked for.
+    """The RPC message size limits the reply, not the requested size.
 
-    Advancing the offset by the requested length instead leaves a hole in the
-    middle of the file, and the read reports success.
+    If the code increased the offset by the requested size, data would be
+    missing from the middle of the file, and the read would show no error.
     """
     raw = "".join(f"line{i:04d}\n" for i in range(140)).encode()
 
@@ -137,9 +137,9 @@ async def test_get_file_content_follows_what_the_device_actually_sent(
 async def test_get_file_content_stops_when_the_device_sends_nothing(
     fs: FileSystem, conn: AsyncMock
 ):
-    """`left` can disagree with what is actually there.
+    """`left` can be different from the real size of the data.
 
-    Without this the same offset is requested forever.
+    Without this check, the code requests the same offset forever.
     """
     conn.send_command.return_value = {"data": "", "left": 999}
     assert await fs.get_file_content("test.txt") == ""

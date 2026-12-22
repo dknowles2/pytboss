@@ -1,12 +1,12 @@
 name: Refresh uv.lock
 
-# Dependabot's uv ecosystem only updates dependencies declared in
-# pyproject.toml; a transitive dependency that exists solely in uv.lock is
-# never bumped, so its advisories pile up as alerts with no pull request
-# attached (dependabot/dependabot-core#16449). This job re-resolves the
-# lockfile weekly to pick those up. Direct dependencies are all `==` pinned,
-# so `uv lock --upgrade` can only move transitive versions -- Dependabot
-# still owns every direct bump.
+# For uv, Dependabot updates only the dependencies in pyproject.toml. It
+# never updates an indirect dependency that is only in uv.lock. Thus, the
+# security alerts for these dependencies collect, and no pull request fixes
+# them (dependabot/dependabot-core#16449). Each week, this job makes the
+# lockfile again to get those updates. All direct dependencies have an `==`
+# version. Thus, `uv lock --upgrade` can change only indirect versions.
+# Dependabot still does all updates of direct dependencies.
 
 on:
   schedule:
@@ -43,14 +43,14 @@ jobs:
       - name: Refresh uv.lock
         id: refresh
         run: |
-          # uv reports each version change as "Updated <pkg> vA -> vB" on
-          # stderr. Capture it so the pull request can say what moved rather
-          # than only that the lockfile changed.
+          # uv writes each version change as "Updated <pkg> vA -> vB" on
+          # stderr. Keep this output, so that the pull request can show which
+          # versions changed, not only that the lockfile changed.
           UV_OUTPUT="$(mktemp)"
           trap 'rm -f "$UV_OUTPUT"' EXIT
 
-          # Redirect rather than pipe to tee: a pipeline would mask a
-          # non-zero exit from uv itself.
+          # Use a redirect, not a pipe to tee. A pipe would hide an exit
+          # code that is not zero from uv.
           uv lock --upgrade >"$UV_OUTPUT" 2>&1 || {
             status=$?
             cat "$UV_OUTPUT"
@@ -65,8 +65,8 @@ jobs:
           fi
           echo "changes_detected=true" >> "$GITHUB_OUTPUT"
 
-          # Assign before writing: `grep | sed` exits 0 even when grep
-          # matches nothing, so a `||` fallback on the pipeline never fires.
+          # Set the variable before the write. `grep | sed` returns 0 also
+          # when grep finds nothing. Thus, a `||` after the pipe never runs.
           CHANGES="$(grep -E '^(Updated|Added|Removed) ' "$UV_OUTPUT" | sed 's/^/- /')"
           if [[ -z "$CHANGES" ]]; then
             CHANGES="- (uv reported no per-package changes)"

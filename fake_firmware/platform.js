@@ -1,4 +1,4 @@
-//this file is PLATFORM specific
+// This file is specific to the platform.
 let powerStatusPos = 24;
 
 function psUartMessage(uartBuffer, dStart) {
