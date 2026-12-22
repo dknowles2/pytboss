@@ -217,9 +217,9 @@ async def _main(args: argparse.Namespace) -> int:
             return 1
 
         print(f"\nSending {POWER_ON}...")
-        # There is no public method for this, because no board has a
-        # `turn-on` slug. The issue is about that. pytboss uses this raw
-        # hex method internally for all the commands that boards have.
+        # `PitBoss.turn_grill_on()` sends the same command. This script sends
+        # the raw hex value, so that the command that it prints is always the
+        # command that it sends.
         result = await boss._send_hex_command(POWER_ON)
         print(f"Accepted by the RPC layer: {result!r}")
         print("That the call returned does not mean the grill lit. Watching.")
