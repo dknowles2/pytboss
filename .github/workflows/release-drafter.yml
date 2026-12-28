@@ -9,9 +9,12 @@ name: Release Drafter
   push:
     branches:
       - main
-  # Change the draft version on the 1st day of each month, also if nothing merges.
+  # GitHub starts no `push` workflow when auto-merge.yml merges a pull request,
+  # because that workflow uses GITHUB_TOKEN. Thus, this daily run adds the pull
+  # requests from Dependabot and dknowles-bot to the draft. On the 1st day of
+  # each month, it also changes the draft version, also if nothing merges.
   schedule:
-    - cron: "5 6 1 * *"
+    - cron: "5 6 * * *" # Runs at 06:05 UTC every day
   workflow_dispatch:
 
 permissions:
