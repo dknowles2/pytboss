@@ -1,9 +1,10 @@
 name: Release Drafter
 
-# Release Drafter makes the draft again from the merged pull requests. Then
-# Claude puts a summary above that list. Each run starts again from the pull
-# requests. Thus, manual changes to a draft stay only until the next run. If
-# Claude fails, the list stays with no summary.
+# Release Drafter makes a list of the merged pull requests, but does not save
+# it. Then Claude writes a summary, and the last job saves the summary and the
+# list together. Thus, a draft that you publish during a run is always complete.
+# Each run starts again from the pull requests. Thus, manual changes to a draft
+# stay only until the next run. If Claude fails, the last job saves only the list.
 
 "on":
   push:
@@ -26,13 +27,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  update_release_draft:
+  collect_changes:
     runs-on: ubuntu-latest
     outputs:
-      release_id: ${{ steps.drafter.outputs.id }}
+      draft: ${{ steps.draft.outputs.draft }}
+      name: ${{ steps.drafter.outputs.name }}
+      tag: ${{ steps.drafter.outputs.tag_name }}
       notes: ${{ steps.drafter.outputs.body }}
     permissions:
-      # Release Drafter creates or updates the draft release.
+      # This job writes nothing, but GitHub shows drafts only to a token that
+      # can write.
       contents: write
       pull-requests: read
     steps:
@@ -70,19 +74,31 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "Next version: ${version}"
 
+      # The last job compares this with the draft at that time, to find out if
+      # somebody published or edited the draft during the run.
+      - name: Record the current draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq 'map(select(.draft))[0] | {id, body} | tojson')"
+          echo "draft=$draft" >>"$GITHUB_OUTPUT"
+
       - id: drafter
         uses: release-drafter/release-drafter@v8.0.0
         with:
           version: ${{ steps.calver.outputs.version }}
+          dry-run: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Claude runs only here, where the token can only read. Only the text that
   # Claude returns goes to the job that can write.
   summarize:
-    needs: update_release_draft
+    needs: collect_changes
     # If no pull request merged since the release, there is nothing to summarize.
-    if: contains(needs.update_release_draft.outputs.notes, '(#')
+    if: contains(needs.collect_changes.outputs.notes, '(#')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -98,7 +114,7 @@ jobs:
       - name: Collect the merged pull requests
         env:
           GH_TOKEN: ${{ github.token }}
-          NOTES: ${{ needs.update_release_draft.outputs.notes }}
+          NOTES: ${{ needs.collect_changes.outputs.notes }}
         run: |
           printf '%s' "$NOTES" >release-notes.md
           python3 -m scripts.release_notes collect release-notes.md \
@@ -172,26 +188,43 @@ jobs:
             echo "$delimiter"
           } >>"$GITHUB_OUTPUT"
 
-  update_description:
-    needs: [update_release_draft, summarize]
+  save_draft:
+    needs: [collect_changes, summarize]
+    # Also run if there is no summary, so that the draft always has all of the
+    # pull requests.
+    if: ${{ !cancelled() && needs.collect_changes.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Replace the draft's description
+      - name: Save the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE: repos/${{ github.repository }}/releases/${{ needs.update_release_draft.outputs.release_id }}
-          NOTES: ${{ needs.update_release_draft.outputs.notes }}
-          BODY: ${{ needs.summarize.outputs.body }}
+          DRAFT: ${{ needs.collect_changes.outputs.draft }}
+          NAME: ${{ needs.collect_changes.outputs.name }}
+          TAG: ${{ needs.collect_changes.outputs.tag }}
+          BODY: ${{ needs.summarize.outputs.body || needs.collect_changes.outputs.notes }}
         run: |
-          # Do not change it if somebody published or edited it during this run.
-          if ! gh api "$RELEASE" | jq -e '
-            def normalize: gsub("\r"; "") | sub("\\s+$"; "");
-            .draft and (.body | normalize) == (env.NOTES | normalize)
-          ' >/dev/null; then
-            echo "::notice::The release was published or edited; leaving it as is."
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          current="$(gh api "$releases?per_page=100" \
+            --jq 'map(select(.draft))[0] | {id, body} | tojson')"
+          if [ "$current" != "$DRAFT" ]; then
+            echo "::notice::The draft was published or edited; leaving it as is."
             exit 0
           fi
-          jq -n '{body: env.BODY}' |
-            gh api --method PATCH "$RELEASE" --input - --silent
+
+          id="$(jq -r '.id // empty' <<<"$DRAFT")"
+          if [ -n "$id" ]; then
+            method=PATCH
+            url="$releases/$id"
+          else
+            method=POST
+            url="$releases"
+          fi
+          jq -n '{
+            name: env.NAME,
+            tag_name: env.TAG,
+            target_commitish: env.GITHUB_REF_NAME,
+            body: env.BODY,
+            draft: true
+          }' | gh api --method "$method" "$url" --input - --silent
