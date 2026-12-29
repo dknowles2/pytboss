@@ -6,7 +6,7 @@ the local network. After you connect, the `PitBoss` API is the same for all
 three.
 """
 
-from .api import PitBoss  # noqa: F401
+from .api import GriddleSetTemp, NotificationFlag, PitBoss  # noqa: F401
 from .ble import BleConnection  # noqa: F401
 from .http import HttpConnection  # noqa: F401
 from .ota import OTA  # noqa: F401
