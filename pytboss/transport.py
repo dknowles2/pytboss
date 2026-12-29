@@ -168,6 +168,8 @@ class Transport(ABC):
             # dict forever. Remove it.
             async with self._lock:
                 self._rpc_futures.pop(cmd["id"], None)
+            if future.done() and not future.cancelled():
+                future.exception()
 
     async def _fail_pending_commands(self, ex: Exception | None = None) -> None:
         """Fails the commands that wait for a reply that cannot arrive now.
