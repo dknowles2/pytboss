@@ -11,7 +11,18 @@ permissions:
 jobs:
   automerge:
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]' || github.actor == 'dknowles-bot'
+    # Run only for Dependabot PRs from this repository or dknowles-bot PRs from
+    # the bot's own fork, never arbitrary forks.
+    if: >-
+      (
+        github.actor == 'dependabot[bot]' &&
+        github.event.pull_request.user.login == 'dependabot[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      ) || (
+        github.actor == 'dknowles-bot' &&
+        github.event.pull_request.user.login == 'dknowles-bot' &&
+        github.event.pull_request.head.repo.full_name == 'dknowles-bot/pytboss'
+      )
 
     steps:
       - name: Merge PR
