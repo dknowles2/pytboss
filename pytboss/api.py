@@ -5,6 +5,7 @@ import inspect
 import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
+from enum import IntEnum, IntFlag
 from math import floor
 from time import monotonic
 from typing import Any
@@ -37,6 +38,39 @@ StateCallback = Callable[[StateDict], Awaitable[None] | None]
 
 VDataCallback = Callable[[dict], Awaitable[None] | None]
 """A callback function that receives updated VData."""
+
+
+class GriddleSetTemp(IntEnum):
+    """Target griddle heat level for `set-griddle-temp`."""
+
+    UNKNOWN = 0
+    LOW = 1
+    MEDIUM = 2
+    HIGH = 3
+
+
+class NotificationFlag(IntFlag):
+    """Bitmask flags for grill notifications (`clear-notification`)."""
+
+    NONE = 0
+    GRILL_TEMPERATURE_REACHED = 1
+    PROBE_1_TEMPERATURE_REACHED = 2
+    PROBE_2_TEMPERATURE_REACHED = 4
+    PROBE_3_TEMPERATURE_REACHED = 8
+    PROBE_4_TEMPERATURE_REACHED = 16
+    HIGH_TEMPERATURE_ALERT = 32
+    LOW_TEMPERATURE_ALERT = 64
+    READY_ALERT = 128
+
+
+_ALL_NOTIFICATION_FLAGS = 0xFF
+
+
+def _require_int(value: Any, name: str) -> int:
+    """Validates that `value` is an `int` (not a `bool`) and returns a plain `int`."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"{name} must be an int, not {type(value).__name__}")
+    return int(value)
 
 
 def _to_fahrenheit(temp: int, already_fahrenheit: bool) -> int:
@@ -292,6 +326,11 @@ class PitBoss:
         cmd = self.spec.control_board.commands[slug]
         return await self._send_hex_command(cmd(*args))
 
+    async def _send_optional_command(self, slug: str, *args: Any) -> RPCResult:
+        if slug not in self.spec.control_board.commands:
+            raise UnsupportedOperation
+        return await self._send_command(slug, *args)
+
     async def set_grill_password(self, new_password: str) -> None:
         """Sets the grill password.
 
@@ -350,10 +389,9 @@ class PitBoss:
             `KeyError`, but the method for probe 2 raised the documented
             error.
         """
-        cmd = "set-probe-1-temperature"
-        if cmd not in self.spec.control_board.commands:
-            raise UnsupportedOperation
-        return await self._send_command(cmd, temp, self._is_fahrenheit())
+        return await self._send_optional_command(
+            "set-probe-1-temperature", temp, self._is_fahrenheit()
+        )
 
     async def set_probe_2_temperature(self, temp: int) -> RPCResult:
         """Sets the target temperature for probe 2.
@@ -362,10 +400,9 @@ class PitBoss:
         :raise pytboss.exceptions.UnsupportedOperation: If you cannot set the
             target temperature of probe 2.
         """
-        cmd = "set-probe-2-temperature"
-        if cmd not in self.spec.control_board.commands:
-            raise UnsupportedOperation
-        return await self._send_command(cmd, temp, self._is_fahrenheit())
+        return await self._send_optional_command(
+            "set-probe-2-temperature", temp, self._is_fahrenheit()
+        )
 
     def probe_target_command(self, probe_number: int) -> str | None:
         """Returns the board command that sets the target of this probe.
@@ -536,9 +573,9 @@ class PitBoss:
         method must decide if it is safe to start the grill. This library
         only sends the command.
 
-        The code sends a raw MCU command, because no board has a named command
-        (slug) for it. All 137 models have `turn-off`, but **no model has
-        `turn-on`**. The vendor possibly did this on purpose.
+        If the control board defines a named ``turn-on`` command, this method
+        uses it. Otherwise, it sends the raw MCU command ``FE0101FF`` (historical
+        models in ``grills.json`` define ``turn-off`` but no ``turn-on`` slug).
 
         The model data contains these commands:
 
@@ -549,7 +586,7 @@ class PitBoss:
         ``turn-light-on``   FE0201FF    132
         ``turn-light-off``  FE0200FF    121
         ``turn-light-off``  FE0202FF     11
-        this                FE0101FF      0
+        fallback            FE0101FF      0
         ==================  ==========  ===========
 
         The third byte is the subsystem: 01 is power, and 02 is the light.
@@ -561,11 +598,104 @@ class PitBoss:
         This command works on a PB1600PS1 and on a PBV4PS2. These tests are
         better proof than the byte pattern.
         """
+        if "turn-on" in self.spec.control_board.commands:
+            return await self._send_command("turn-on")
         return await self._send_hex_command("FE0101FF")
 
     async def turn_grill_off(self) -> RPCResult:
         """Turns the grill off."""
         return await self._send_command("turn-off")
+
+    async def set_fan_speed(self, speed: int) -> RPCResult:
+        """Sets the target fan speed (0-100) for grills that support fan mode.
+
+        :param speed: Target fan speed percentage in `0..100`.
+        :raise TypeError: If `speed` is not an `int` (or is a `bool`).
+        :raise ValueError: If `speed` is outside `0..100`.
+        :raise pytboss.exceptions.UnsupportedOperation: If the board has no
+            `set-fan-speed` command.
+        """
+        speed = _require_int(speed, "speed")
+        if not 0 <= speed <= 100:
+            raise ValueError(f"speed must be between 0 and 100, got {speed}")
+        return await self._send_optional_command("set-fan-speed", speed)
+
+    async def set_griddle_temperature(self, level: GriddleSetTemp | int) -> RPCResult:
+        """Sets the griddle heat level for grills that support griddle mode.
+
+        :param level: Target griddle level (`GriddleSetTemp.LOW`, `MEDIUM`, or
+            `HIGH`, i.e. `1..3`). `GriddleSetTemp.UNKNOWN` (`0`) is rejected.
+        :raise TypeError: If `level` is not a `GriddleSetTemp` or `int` (or is
+            a `bool`).
+        :raise ValueError: If `level` is not in `1..3`.
+        :raise pytboss.exceptions.UnsupportedOperation: If the board has no
+            `set-griddle-temp` command.
+        """
+        raw_level = _require_int(level, "level")
+        if raw_level not in (
+            GriddleSetTemp.LOW,
+            GriddleSetTemp.MEDIUM,
+            GriddleSetTemp.HIGH,
+        ):
+            raise ValueError(
+                f"level must be LOW (1), MEDIUM (2), or HIGH (3), got {raw_level}"
+            )
+        return await self._send_optional_command("set-griddle-temp", raw_level)
+
+    async def set_high_temp_alert(self, temp: int) -> RPCResult:
+        """Sets the high-temperature alert threshold in the grill's current unit.
+
+        :param temp: Non-negative alert temperature in the grill's current unit.
+        :raise TypeError: If `temp` is not an `int` (or is a `bool`).
+        :raise ValueError: If `temp` is negative.
+        :raise pytboss.exceptions.UnsupportedOperation: If the board has no
+            `set-high-temp-alert` command.
+        """
+        temp = _require_int(temp, "temp")
+        if temp < 0:
+            raise ValueError(f"temp must be non-negative, got {temp}")
+        return await self._send_optional_command(
+            "set-high-temp-alert", temp, self._is_fahrenheit()
+        )
+
+    async def set_low_temp_alert(self, temp: int) -> RPCResult:
+        """Sets the low-temperature alert threshold in the grill's current unit.
+
+        :param temp: Non-negative alert temperature in the grill's current unit.
+        :raise TypeError: If `temp` is not an `int` (or is a `bool`).
+        :raise ValueError: If `temp` is negative.
+        :raise pytboss.exceptions.UnsupportedOperation: If the board has no
+            `set-low-temp-alert` command.
+        """
+        temp = _require_int(temp, "temp")
+        if temp < 0:
+            raise ValueError(f"temp must be non-negative, got {temp}")
+        return await self._send_optional_command(
+            "set-low-temp-alert", temp, self._is_fahrenheit()
+        )
+
+    async def clear_notification(
+        self, notification: NotificationFlag | int, *, reset: bool = False
+    ) -> RPCResult:
+        """Clears or resets an active grill notification.
+
+        :param notification: Non-empty `NotificationFlag` bitmask (`1..0xFF`).
+        :param reset: If True, resets the notification; if False, dismisses it.
+        :raise TypeError: If `notification` is not a `NotificationFlag` or `int`
+            (or is a `bool`), or if `reset` is not a `bool`.
+        :raise ValueError: If `notification` is 0, negative, or sets unknown
+            bits outside `0xFF`.
+        :raise pytboss.exceptions.UnsupportedOperation: If the board has no
+            `clear-notification` command.
+        """
+        mask = _require_int(notification, "notification")
+        if mask <= 0 or (mask & ~_ALL_NOTIFICATION_FLAGS):
+            raise ValueError(
+                f"notification must be a non-empty bitmask within 0x01..0xFF, got {mask}"
+            )
+        if not isinstance(reset, bool):
+            raise TypeError(f"reset must be a bool, not {type(reset).__name__}")
+        return await self._send_optional_command("clear-notification", mask, reset)
 
     async def turn_primer_motor_on(self) -> RPCResult:
         """Turns the primer motor on.
@@ -573,10 +703,7 @@ class PitBoss:
         :raise pytboss.exceptions.UnsupportedOperation: If the board has no
             primer motor command (26 of 137 models).
         """
-        cmd = "turn-primer-motor-on"
-        if cmd not in self.spec.control_board.commands:
-            raise UnsupportedOperation
-        return await self._send_command(cmd)
+        return await self._send_optional_command("turn-primer-motor-on")
 
     async def turn_primer_motor_off(self) -> RPCResult:
         """Turns the primer motor off.
@@ -584,10 +711,7 @@ class PitBoss:
         :raise pytboss.exceptions.UnsupportedOperation: If the board has no
             primer motor command (26 of 137 models).
         """
-        cmd = "turn-primer-motor-off"
-        if cmd not in self.spec.control_board.commands:
-            raise UnsupportedOperation
-        return await self._send_command(cmd)
+        return await self._send_optional_command("turn-primer-motor-off")
 
     async def get_state(self) -> StateDict:
         """Sends an RPC to the grill and returns the current grill state.

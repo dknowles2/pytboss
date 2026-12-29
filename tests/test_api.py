@@ -1382,6 +1382,11 @@ async def test_board_gated_commands_never_raise_a_bare_keyerror():
             pitboss.set_probe_temperature(165),
             pitboss.turn_primer_motor_on(),
             pitboss.turn_primer_motor_off(),
+            pitboss.set_fan_speed(50),
+            pitboss.set_griddle_temperature(api.GriddleSetTemp.LOW),
+            pitboss.set_high_temp_alert(400),
+            pitboss.set_low_temp_alert(150),
+            pitboss.clear_notification(api.NotificationFlag.READY_ALERT),
         ):
             try:
                 await op
@@ -1498,3 +1503,146 @@ async def test_pb1100psc2_reaches_the_setpoints_its_board_really_has():
     # Thus, the board changes it to the nearest value in its own Celsius list.
     # For this reason, the calculated list above must be the same as that list.
     assert cmd(104, False) == cmd(104)
+
+
+def test_enums_exported_and_match_protocol_values():
+    import pytboss
+
+    assert pytboss.GriddleSetTemp is api.GriddleSetTemp
+    assert pytboss.NotificationFlag is api.NotificationFlag
+    assert {m.name: int(m) for m in api.GriddleSetTemp} == {
+        "UNKNOWN": 0,
+        "LOW": 1,
+        "MEDIUM": 2,
+        "HIGH": 3,
+    }
+    assert {name: int(m) for name, m in api.NotificationFlag.__members__.items()} == {
+        "NONE": 0,
+        "GRILL_TEMPERATURE_REACHED": 1,
+        "PROBE_1_TEMPERATURE_REACHED": 2,
+        "PROBE_2_TEMPERATURE_REACHED": 4,
+        "PROBE_3_TEMPERATURE_REACHED": 8,
+        "PROBE_4_TEMPERATURE_REACHED": 16,
+        "HIGH_TEMPERATURE_ALERT": 32,
+        "LOW_TEMPERATURE_ALERT": 64,
+        "READY_ALERT": 128,
+    }
+
+
+async def test_turn_grill_on_uses_board_command_when_present(
+    pitboss: api.PitBoss, conn: FakeTransport
+):
+    pitboss.spec.control_board.commands["turn-on"] = make_cmd("turn-on")
+    assert (await pitboss.turn_grill_on()) is None
+    assert conn.last_mcu_command == "turn-on()"
+
+
+async def test_set_fan_speed(pitboss: api.PitBoss, conn: FakeTransport):
+    with pytest.raises(UnsupportedOperation):
+        await pitboss.set_fan_speed(50)
+    assert conn.last_mcu_command is None
+
+    pitboss.spec.control_board.commands["set-fan-speed"] = make_cmd("set-fan-speed")
+    for bad_type in (True, False, 50.5, "50", None):
+        with pytest.raises(TypeError):
+            await pitboss.set_fan_speed(bad_type)  # type: ignore[arg-type]
+    for bad_val in (-1, 101):
+        with pytest.raises(ValueError):
+            await pitboss.set_fan_speed(bad_val)
+    assert conn.last_mcu_command is None
+
+    assert (await pitboss.set_fan_speed(0)) is None
+    assert conn.last_mcu_command == "set-fan-speed(0,)"
+    assert (await pitboss.set_fan_speed(100)) is None
+    assert conn.last_mcu_command == "set-fan-speed(100,)"
+
+
+async def test_set_griddle_temperature(pitboss: api.PitBoss, conn: FakeTransport):
+    with pytest.raises(UnsupportedOperation):
+        await pitboss.set_griddle_temperature(api.GriddleSetTemp.MEDIUM)
+    assert conn.last_mcu_command is None
+
+    pitboss.spec.control_board.commands["set-griddle-temp"] = make_cmd(
+        "set-griddle-temp"
+    )
+    for bad_type in (True, False, 2.9, "2", None):
+        with pytest.raises(TypeError):
+            await pitboss.set_griddle_temperature(bad_type)  # type: ignore[arg-type]
+    for bad_val in (api.GriddleSetTemp.UNKNOWN, -1, 0, 4):
+        with pytest.raises(ValueError):
+            await pitboss.set_griddle_temperature(bad_val)
+    assert conn.last_mcu_command is None
+
+    assert (await pitboss.set_griddle_temperature(api.GriddleSetTemp.HIGH)) is None
+    assert conn.last_mcu_command == "set-griddle-temp(3,)"
+
+    assert (await pitboss.set_griddle_temperature(1)) is None
+    assert conn.last_mcu_command == "set-griddle-temp(1,)"
+
+
+@pytest.mark.parametrize(
+    "method_name,slug",
+    [
+        ("set_high_temp_alert", "set-high-temp-alert"),
+        ("set_low_temp_alert", "set-low-temp-alert"),
+    ],
+)
+async def test_temp_alert_commands(
+    pitboss: api.PitBoss, conn: FakeTransport, method_name: str, slug: str
+):
+    method = getattr(pitboss, method_name)
+    with pytest.raises(UnsupportedOperation):
+        await method(300)
+    assert conn.last_mcu_command is None
+
+    pitboss.spec.control_board.commands[slug] = make_cmd(slug)
+    for bad_type in (True, False, 300.5, "300", None):
+        with pytest.raises(TypeError):
+            await method(bad_type)
+    with pytest.raises(ValueError):
+        await method(-1)
+    assert conn.last_mcu_command is None
+
+    assert (await method(300)) is None
+    assert conn.last_mcu_command == f"{slug}(300, True)"
+
+    pitboss._state["isFahrenheit"] = False
+    assert (await method(150)) is None
+    assert conn.last_mcu_command == f"{slug}(150, False)"
+
+
+async def test_clear_notification(pitboss: api.PitBoss, conn: FakeTransport):
+    flag = api.NotificationFlag.HIGH_TEMPERATURE_ALERT
+    with pytest.raises(UnsupportedOperation):
+        await pitboss.clear_notification(flag)
+    assert conn.last_mcu_command is None
+
+    pitboss.spec.control_board.commands["clear-notification"] = make_cmd(
+        "clear-notification"
+    )
+    for bad_type in (True, False, 1.5, "32", None):
+        with pytest.raises(TypeError):
+            await pitboss.clear_notification(bad_type)  # type: ignore[arg-type]
+    for bad_reset in (0, 1, "false", None):
+        with pytest.raises(TypeError):
+            await pitboss.clear_notification(flag, reset=bad_reset)  # type: ignore[arg-type]
+    for bad_val in (api.NotificationFlag.NONE, 0, -1, 256, 0x101):
+        with pytest.raises(ValueError):
+            await pitboss.clear_notification(bad_val)
+    assert conn.last_mcu_command is None
+
+    assert (await pitboss.clear_notification(flag)) is None
+    assert conn.last_mcu_command == "clear-notification(32, False)"
+
+    assert (await pitboss.clear_notification(flag, reset=True)) is None
+    assert conn.last_mcu_command == "clear-notification(32, True)"
+
+    assert (await pitboss.clear_notification(64)) is None
+    assert conn.last_mcu_command == "clear-notification(64, False)"
+
+    combined = (
+        api.NotificationFlag.GRILL_TEMPERATURE_REACHED
+        | api.NotificationFlag.PROBE_1_TEMPERATURE_REACHED
+    )
+    assert (await pitboss.clear_notification(combined)) is None
+    assert conn.last_mcu_command == "clear-notification(3, False)"
