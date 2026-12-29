@@ -243,7 +243,7 @@ def _scrub_js(s: str | None) -> str | None:
 class StateDict(TypedDict, total=False):
     """State of the grill."""
 
-    p1Target: int
+    p1Target: int | None
     """Target temperature for meat probe 1."""
 
     p2Target: int | None
