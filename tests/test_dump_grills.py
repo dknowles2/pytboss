@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiohttp import ClientConnectionError, ClientResponseError
 
+from pytboss.auth import Auth0Tokens
 from pytboss.exceptions import Error, Unauthorized
 from scripts.dump_grills import API_URL, GrillApi
 
@@ -206,3 +207,28 @@ async def test_unsuccessful_payload_is_raised():
         await api.login()
         with pytest.raises(Error, match="nope"):
             await api.get_grill_details(1)
+
+
+async def test_refresh_token_login_and_rotation_on_401():
+    session = MagicMock()
+    session.get = AsyncMock(side_effect=[error_response(401), grill_response()])
+    api = GrillApi(session, refresh_token="refresh-0")
+    with mock.patch(
+        "scripts.dump_grills.async_login_with_refresh_token",
+        AsyncMock(
+            side_effect=[
+                (
+                    auth_headers("token-0"),
+                    Auth0Tokens(access_token="a0", refresh_token="refresh-1"),
+                ),
+                (
+                    auth_headers("token-1"),
+                    Auth0Tokens(access_token="a1", refresh_token="refresh-2"),
+                ),
+            ]
+        ),
+    ) as login:
+        await api.login()
+        assert await api.get_grill_details(1) == {"name": "PB1000SP1"}
+    assert [call.args[1] for call in login.call_args_list] == ["refresh-0", "refresh-1"]
+    assert sent_headers(session) == [auth_headers("token-0"), auth_headers("token-1")]
