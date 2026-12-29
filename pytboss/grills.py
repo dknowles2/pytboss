@@ -465,13 +465,16 @@ class ControlBoard:
     _temperatures_js_func: str | None
     """JavaScript function body that parses a temperatures reply."""
 
+    platform_id: int | None = None
+    """Numeric platform identifier assigned by the vendor, if present."""
+
     @classmethod
     def from_dict(cls, ctrl_dict) -> "ControlBoard":
         """Creates a ControlBoard from a JSON dict.
 
         :param ctrl_dict: A `control_board` entry from `grills.json`, with
-            `name`, `control_board_commands`, `status_function`, and
-            `temperature_function` keys.
+            `name`, `control_board_commands`, `status_function`,
+            `temperature_function`, and optional `platform_id` keys.
         """
         return cls(
             name=ctrl_dict["name"],
@@ -481,6 +484,7 @@ class ControlBoard:
             },
             _status_js_func=_scrub_js(ctrl_dict["status_function"]),
             _temperatures_js_func=_scrub_js(ctrl_dict["temperature_function"]),
+            platform_id=_optional_int(ctrl_dict.get("platform_id")),
         )
 
     def _evaljs(self, js_func: str, message: str) -> StateDict | None:
@@ -617,7 +621,7 @@ class Grill:
     temp_increments: list[int] | None = field(default_factory=list, hash=False)
     """Supported temperature steps, in Fahrenheit.
 
-    This field and the two list and dict fields below are not in the hash,
+    This field and the other list and dict fields below are not in the hash,
     because lists and dicts cannot be hashed. Thus, `frozen=True` makes the
     class hashable, as it must. Before, `set(get_grills())` raised
     `TypeError`. Equality still compares all fields."""
@@ -636,14 +640,38 @@ class Grill:
     would move, and existing callers would give incorrect values with no
     error."""
 
+    has_recipe_functionality: bool = False
+    """Whether the grill supports recipe mode."""
+
+    has_fc_functionality: bool = False
+    """Whether the grill supports switching between Fahrenheit and Celsius."""
+
+    smoke_mode_temps: list[int] = field(default_factory=list, hash=False)
+    """Supported smoke mode temperatures in Fahrenheit, if provided."""
+
+    smoke_mode_temps_celsius: list[int] = field(default_factory=list, hash=False)
+    """Supported smoke mode temperatures in Celsius, if provided."""
+
+    fan_mode_min_speed: int | None = None
+    """Minimum fan speed percentage supported in fan mode, if provided."""
+
+    fan_mode_max_speed: int | None = None
+    """Maximum fan speed percentage supported in fan mode, if provided."""
+
+    fan_mode_speed_step: int | None = None
+    """Fan speed step increment supported in fan mode, if provided."""
+
     @classmethod
     def from_dict(cls, grill_dict) -> "Grill":
         """Creates a Grill from a JSON dict.
 
         :param grill_dict: A top-level entry from `grills.json`, with `name`,
             `control_board`, `lights`, `has_mpc`, `meat_probes`,
-            `temp_increment`, `celsius_temp_increment`, `min_temp`, and
-            `max_temp` keys.
+            `temp_increment`, `celsius_temp_increment`, `min_temp`, `max_temp`,
+            and optional `has_recipe_functionality`, `has_fc_functionality`,
+            `smoke_mode_temps`, `smoke_mode_temps_celsius`,
+            `fan_mode_min_speed`, `fan_mode_max_speed`, and
+            `fan_mode_speed_step` keys.
         """
         min_temp = None
         try:
@@ -671,14 +699,46 @@ class Grill:
                 if (override := TEMP_INCREMENT_OVERRIDES.get(grill_dict["name"]))
                 else [int(t) for t in grill_dict["temp_increment"].split("/")]
             ),
-            celsius_temp_increments=[
-                int(t)
-                for t in (grill_dict.get("celsius_temp_increment") or "").split("/")
-                if t.strip().isdigit()
-            ],
+            celsius_temp_increments=_parse_temp_steps(
+                grill_dict.get("celsius_temp_increment")
+            ),
             json=grill_dict,
             control_board=ControlBoard.from_dict(grill_dict["control_board"]),
+            has_recipe_functionality=bool(grill_dict.get("has_recipe_functionality")),
+            has_fc_functionality=bool(grill_dict.get("has_fc_functionality")),
+            smoke_mode_temps=_parse_temp_steps(grill_dict.get("smoke_mode_temps")),
+            smoke_mode_temps_celsius=_parse_temp_steps(
+                grill_dict.get("smoke_mode_temps_celsius")
+            ),
+            fan_mode_min_speed=_optional_int(grill_dict.get("fan_mode_min_speed")),
+            fan_mode_max_speed=_optional_int(grill_dict.get("fan_mode_max_speed")),
+            fan_mode_speed_step=_optional_int(grill_dict.get("fan_mode_speed_step")),
         )
+
+
+_ASCII_UINT_RE = re.compile(r"\d+", re.ASCII)
+
+
+def _optional_int(value: Any) -> int | None:
+    """Returns `value` as an `int`, or `None` if it is missing or not an int."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _parse_temp_steps(raw: Any) -> list[int]:
+    """Parses a slash-separated non-negative integer string or integer list."""
+    if isinstance(raw, list):
+        return [
+            v for v in raw if isinstance(v, int) and not isinstance(v, bool) and v >= 0
+        ]
+    if isinstance(raw, str):
+        return [
+            int(token)
+            for part in raw.split("/")
+            if _ASCII_UINT_RE.fullmatch(token := part.strip())
+        ]
+    return []
 
 
 def get_grills(control_board: str | None = None) -> Iterable[Grill]:
