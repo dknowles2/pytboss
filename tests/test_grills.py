@@ -1,4 +1,5 @@
 import builtins
+import copy
 import re
 import threading
 from contextlib import contextmanager
@@ -960,3 +961,430 @@ def test_grill_and_control_board_positional_construction_preserved():
     assert grill.fan_mode_min_speed is None
     assert grill.fan_mode_max_speed is None
     assert grill.fan_mode_speed_step is None
+
+
+def test_iot_device_status_enums():
+    import pytboss
+
+    assert pytboss.IOTDeviceMode is grills_lib.IOTDeviceMode
+    assert pytboss.IOTErrorFlags is grills_lib.IOTErrorFlags
+    assert pytboss.IOTStatusFlags is grills_lib.IOTStatusFlags
+    assert pytboss.IOTSmartCookModeFlags is grills_lib.IOTSmartCookModeFlags
+
+    assert {m.name: m.value for m in grills_lib.IOTDeviceMode} == {
+        "OFF": 0,
+        "STANDBY": 1,
+        "GRILL_MODE_PELLET": 2,
+        "GRILL_MODE_CHARCOAL": 3,
+        "GRILL_MODE_FAN": 4,
+        "AUTO_IGNITION": 5,
+        "MANUAL_IGNITION": 6,
+        "GRIDDLE_MODE": 7,
+    }
+    assert {k: v.value for k, v in grills_lib.IOTErrorFlags.__members__.items()} == {
+        "NONE": 0,
+        "FAN_ERR": 1,
+        "HOT_ERR": 2,
+        "MOTOR_ERR": 4,
+        "NO_PELLETS": 8,
+        "ER_H": 16,
+        "ER_L": 32,
+        "RTD_ERR": 64,
+        "PELLET_PROBE_ERR": 128,
+    }
+    assert {k: v.value for k, v in grills_lib.IOTStatusFlags.__members__.items()} == {
+        "NONE": 0,
+        "FAN_STATE": 1,
+        "HOT_STATE": 2,
+        "MOTOR_STATE": 4,
+        "LIGHT_STATE": 8,
+        "PRIME_STATE": 16,
+        "SMOKE_STATE": 32,
+        "AUTO_IGNITION_STATE": 64,
+        "PELLET_SHUTDOWN_STATE": 128,
+    }
+    assert {
+        k: v.value for k, v in grills_lib.IOTSmartCookModeFlags.__members__.items()
+    } == {
+        "NONE": 0,
+        "PROBE_1_SMART": 1,
+        "PROBE_2_SMART": 2,
+        "PROBE_3_SMART": 4,
+        "PROBE_4_SMART": 8,
+    }
+
+
+def test_parse_device_status_not_implemented_and_whitespace_handling():
+    for raw_fn, raw_bc in ((None, ""), ("   ", " \t\n "), ("", None)):
+        board = grills_lib.ControlBoard.from_dict(
+            {
+                "name": "PB_LEGACY",
+                "control_board_commands": [],
+                "status_function": "return {};",
+                "temperature_function": "return {};",
+                "device_status_function": raw_fn,
+                "device_status_bytecode": raw_bc,
+            }
+        )
+        assert board.has_device_status_parser is False
+        assert board.device_status_bytecode is None
+        with pytest.raises(NotImplementedError):
+            board.parse_device_status("FE0B01")
+
+    # Omitted optional keys and positional constructor + hash/equality.
+    b1 = grills_lib.ControlBoard("PBx", {}, "return {};", "return {};", 7)
+    b2 = grills_lib.ControlBoard("PBx", {}, "return {};", "return {};", 7, "return 1;")
+    assert b1 != b2
+    assert len({b1, b2}) == 2
+
+
+def test_parse_device_status_full_parser_and_status_api():
+    js_func = """
+    // Exercise modern JS syntax (const/let, pellet identifiers, parenthesized
+    // expressions, arrow functions) without regex corruption.
+    const pellet = 80;
+    const isNotUnplugged = (v) => v !== 960;
+    if (!parser.startsWith("FE10")) {
+        return false;
+    }
+    const len = parser.parseHex();
+    if (len < 13) {
+        return false;
+    }
+    parser.setPosition(2);
+    const grillTemp = parser.getTemperature();
+    const probe1Temp = parser.get14BitValue();
+    const probe2Temp = parser.get14BitValue();
+    const modeByte = parser.getByte();
+    const unitByte = parser.getByte();
+    const flagsByte = parser.getByte();
+    const extraByte = parser.getByte();
+
+    const fanOn = (flagsByte & 1) !== 0;
+    const lightOn = (flagsByte & 2) !== 0;
+    status.mode = modeByte;
+    status.pelletLevel = pellet;
+    status.temperatureUnit = unitByte === 1 ? "F" : "C";
+    status.grillTemp = {
+        temperature: unitByte === 1
+            ? grillTemp
+            : parser.convertFtoC(grillTemp, isNotUnplugged),
+        setPoint: parser.convertCtoF(63, isNotUnplugged)
+    };
+    status.setWiredProbe(1, probe1Temp, 165);
+    status.setWiredProbe(2, probe2Temp, 170);
+    status.setState(status.States.fanState, fanOn);
+    status.setState(status.States.lightState, lightOn);
+    status.setError(status.Errors.noPellets, (flagsByte & 4) !== 0);
+    status.setNotification(status.Notifications.readyAlert, (flagsByte & 8) !== 0);
+    status.setSmartCookModeFlag(1, (flagsByte & 16) !== 0);
+    status.griddleSetTemp = status.GriddleSetTemps.medium;
+    status.setTimer({ timerId: "main", seconds: extraByte });
+    status.setTempAlert("high", 450);
+    return true;
+    """
+    board = grills_lib.ControlBoard.from_dict(
+        {
+            "name": "PB_NEXTGEN",
+            "control_board_commands": [],
+            "status_function": None,
+            "temperature_function": None,
+            "device_status_function": js_func,
+            "device_status_bytecode": "RFNWTQ==",
+        }
+    )
+    assert board.has_device_status_parser is True
+    assert board.device_status_bytecode == "RFNWTQ=="
+
+    # Build 13-byte FE10 payload:
+    # bytes 0..1: FE 10
+    # bytes 2..4: grillTemp = 225 -> 02 02 05
+    # bytes 5..6: 14-bit probe1 = 22 -> 22 + 8192 = 8214 = (64 << 7) | 22
+    #             even high byte (0x40) + bit 7 set on low byte (0x16 | 0x80 = 0x96)
+    #             so removing `& 127` would yield 150 instead of 22
+    # bytes 7..8: 14-bit probe2 = 0 (unplugged -> null) -> 00 00
+    # byte 9: mode = 2 (GRILL_MODE_PELLET)
+    # byte 10: unit = 1 (F)
+    # byte 11: flags = 1 | 4 | 8 | 16 = 29 (0x1D)
+    # byte 12: extra = 60 (0x3C)
+    payload = "FE10" + "020205" + "4096" + "0000" + "02" + "01" + "1D" + "3C"
+
+    # Wrong prefix or mid-string match (>= 13 bytes) returns None.
+    assert board.parse_device_status("FE0B00") is None
+    assert board.parse_device_status("00" + payload) is None
+
+    result = board.parse_device_status(payload)
+    assert result is not None
+    assert result["mode"] == grills_lib.IOTDeviceMode.GRILL_MODE_PELLET
+    assert result["pelletLevel"] == 80
+    assert result["temperatureUnit"] == "F"
+    assert result["grillTemp"] == {"temperature": 225, "setPoint": 150}
+    assert result["probes"] == [
+        {
+            "probeType": "wired",
+            "probeIndex": 1,
+            "temperature": 22,
+            "setPoint": 165,
+        }
+    ]
+    assert result["statusFlags"] == grills_lib.IOTStatusFlags.FAN_STATE
+    assert result["errorFlags"] == grills_lib.IOTErrorFlags.NO_PELLETS
+    assert result["notificationFlags"] == 128
+    assert (
+        result["smartCookModeFlags"] == grills_lib.IOTSmartCookModeFlags.PROBE_1_SMART
+    )
+    assert result["griddleSetTemp"] == 2
+    assert result["timers"] == [{"timerId": "main", "seconds": 60}]
+    assert result["temperatureAlerts"] == {"high": 450}
+
+    # Incremental update via current_status preserves unaffected fields, clears
+    # flags, updates timers, removes probe 1, and does not mutate caller dict.
+    snapshot = copy.deepcopy(result)
+    payload2 = "FE10" + "020205" + "0000" + "0000" + "00" + "00" + "02" + "00"
+    result2 = board.parse_device_status(payload2, current_status=result)
+    assert result == snapshot
+    assert result2 is not None
+    assert result2["mode"] == grills_lib.IOTDeviceMode.OFF
+    assert result2["temperatureUnit"] == "C"
+    assert result2["grillTemp"]["temperature"] == 107  # floor((225 - 32) / 1.8)
+    assert result2["probes"] == []
+    assert result2["statusFlags"] == grills_lib.IOTStatusFlags.LIGHT_STATE
+    assert result2["errorFlags"] == grills_lib.IOTErrorFlags.NONE
+    assert result2["notificationFlags"] == 0
+    assert result2["smartCookModeFlags"] == grills_lib.IOTSmartCookModeFlags.NONE
+    assert result2["griddleSetTemp"] == 2
+    assert result2["timers"] == [{"timerId": "main", "seconds": 0}]
+    assert result2["temperatureAlerts"] == {"high": 450}
+
+
+def test_parse_device_status_edge_cases_and_shadowing_safety():
+    js_func = """
+    // Before parseHex, getters return null.
+    const beforeHex = [parser.getByte(), parser.getTemperature(), parser.get14BitValue()];
+    const rawParts = parseHexMessage(parser.message);
+    const rawTemp = convertTemperature(rawParts, 0);
+
+    parser.parseHex();
+    // 14-bit negative value: 8190 - 8192 = -2 -> 0x3F 0x7E
+    parser.setPosition(3);
+    const neg14 = parser.get14BitValue();
+    // 14-bit zero value: 8192 - 8192 = 0 -> 0x40 0x00
+    const zero14 = parser.get14BitValue();
+    // EOF checks: 1 byte left -> get14BitValue/getTemperature null, getByte ok, then null.
+    const eof14 = parser.get14BitValue();
+    const eofTemp = parser.getTemperature();
+    const lastByte = parser.getByte();
+    const pastEof = parser.getByte();
+
+    // convertFtoC / convertCtoF edge cases.
+    const conv = [
+        parser.convertFtoC(null),
+        parser.convertFtoC(960),
+        parser.convertFtoC(225, (v) => false),
+        parser.convertCtoF(null),
+        parser.convertCtoF(960),
+        parser.convertCtoF(63, (v) => false)
+    ];
+
+    // Probe/timer/alert/flag/isDeviceOn/reset helpers.
+    status.removeProbe(1); // safe when probes unset
+    status.setWiredProbe(1, 0, undefined);
+    const p1ZeroTemp = status.getProbe(1) ? status.getProbe(1).temperature : null;
+    status.setWiredProbe(2, 100, 150);
+    status.setProbe({ probeType: "wired", probeIndex: 1, temperature: 55 });
+    const p1 = status.getProbe(1);
+    const pMiss = status.getProbe(99) === undefined;
+    status.removeProbe(2);
+
+    status.setTimer({ timerId: "a", seconds: 10 });
+    status.setTimer({ timerId: "b", seconds: 20 });
+    const tA = status.getTimer("a");
+    const tMiss = status.getTimer("missing") === undefined;
+
+    const alertUnset = status.getTempAlert("low");
+    status.setTempAlert("low", null); // no-op when unset
+    const alertsStillUnset = status.temperatureAlerts === undefined;
+    status.setTempAlert("zero", 0);
+    const alertProtoIsNull = status.getTempAlert("toString") === null;
+    const alertZero = status.getTempAlert("zero");
+    status.setTempAlert("zero", null);
+    const alertCleared = status.getTempAlert("zero");
+
+    const onOff = status.isDeviceOn();
+    status.mode = status.Modes.STANDBY;
+    const onStandby = status.isDeviceOn();
+    status.mode = status.Modes.GRILL_MODE_PELLET;
+    const onPellet = status.isDeviceOn();
+    const hasFalseChecks = [
+        status.hasState(status.States.fanState),
+        status.hasError(status.Errors.fanErr),
+        status.hasNotification(status.Notifications.readyAlert),
+        status.hasSmartCookModeFlag(2)
+    ];
+    status.setState(status.States.fanState, true);
+    status.setError(status.Errors.fanErr, true);
+    status.setNotification(status.Notifications.readyAlert, true);
+    status.setSmartCookModeFlag(2, true);
+    const hasChecks = [
+        status.hasState(status.States.fanState),
+        status.hasError(status.Errors.fanErr),
+        status.hasNotification(status.Notifications.readyAlert),
+        status.hasSmartCookModeFlag(2),
+        status.Modes[2],
+        status.Errors[1],
+        status.States[8],
+        status.Notifications[128],
+        status.GriddleSetTemps[3]
+    ];
+
+    status.recipe = {
+        beforeHex: beforeHex,
+        rawTemp: rawTemp,
+        neg14: neg14,
+        zero14: zero14,
+        eof14: eof14,
+        eofTemp: eofTemp,
+        lastByte: lastByte,
+        pastEof: pastEof,
+        conv: conv,
+        p1ZeroTemp: p1ZeroTemp,
+        p1Temp: p1.temperature,
+        pMiss: pMiss,
+        tASec: tA.seconds,
+        tMiss: tMiss,
+        alerts: [alertUnset, alertZero, alertCleared],
+        alertsStillUnset: alertsStillUnset,
+        alertProtoIsNull: alertProtoIsNull,
+        onStates: [onOff, onStandby, onPellet],
+        hasFalseChecks: hasFalseChecks,
+        hasChecks: hasChecks
+    };
+    return 1;
+    """
+    board = grills_lib.ControlBoard.from_dict(
+        {
+            "name": "PB_EDGE",
+            "control_board_commands": [],
+            "status_function": None,
+            "temperature_function": None,
+            "device_status_function": js_func,
+        }
+    )
+    # 8 bytes: [02, 02, 05] (225) + [3F, 7E] (-2) + [40, 00] (0) + [AA] (lastByte)
+    result = board.parse_device_status(
+        "0202053F7E4000AA",
+        # Unknown/shadowing keys like "toJSON" are ignored; None fields normalized.
+        current_status={
+            "toJSON": "must-not-shadow",
+            "timers": None,
+            "temperatureAlerts": None,
+        },
+    )
+    assert result is not None
+    assert "toJSON" not in result
+    r = result["recipe"]
+    assert r["beforeHex"] == [None, None, None]
+    assert r["rawTemp"] == 225
+    assert r["neg14"] == -2
+    assert r["zero14"] == 0
+    assert r["eof14"] is None
+    assert r["eofTemp"] is None
+    assert r["lastByte"] == 0xAA
+    assert r["pastEof"] is None
+    assert r["conv"] == [None, 960, 225, None, 960, 63]
+    assert r["p1ZeroTemp"] == 0
+    assert r["p1Temp"] == 55
+    assert r["pMiss"] is True
+    assert r["tASec"] == 10
+    assert r["tMiss"] is True
+    assert r["alerts"] == [None, 0, None]
+    assert r["alertsStillUnset"] is True
+    assert r["alertProtoIsNull"] is True
+    assert r["onStates"] == [False, False, True]
+    assert r["hasFalseChecks"] == [False, False, False, False]
+    assert r["hasChecks"] == [
+        True,
+        True,
+        True,
+        True,
+        "GRILL_MODE_PELLET",
+        "fanErr",
+        "lightState",
+        "readyAlert",
+        "high",
+    ]
+    assert len(result["probes"]) == 1
+    assert len(result["timers"]) == 2
+    assert result["temperatureAlerts"] == {}
+
+    # reset() clears all 15 non-persistent fields while preserving timers &
+    # non-empty temperatureAlerts, and None fields in current_status are omitted.
+    reset_board = grills_lib.ControlBoard.from_dict(
+        {
+            "name": "PB_RESET",
+            "control_board_commands": [],
+            "status_function": None,
+            "temperature_function": None,
+            "device_status_function": "status.reset(); return true;",
+        }
+    )
+    populated_status = {
+        "mode": int(grills_lib.IOTDeviceMode.GRILL_MODE_PELLET),
+        "errorFlags": int(grills_lib.IOTErrorFlags.FAN_ERR),
+        "statusFlags": int(grills_lib.IOTStatusFlags.FAN_STATE),
+        "notificationFlags": 128,
+        "smartCookModeFlags": int(grills_lib.IOTSmartCookModeFlags.PROBE_1_SMART),
+        "grillTemp": {"temperature": 225, "setPoint": 250},
+        "timestamp": 1,
+        "temperatureUnit": "C",
+        "probes": [{"probeType": "wired", "probeIndex": 1, "temperature": 150}],
+        "smokerTemp": {"temperature": 200},
+        "recipe": {"step": 1},
+        "fanSpeed": 50,
+        "smokeLevel": 3,
+        "griddleSetTemp": 2,
+        "pelletLevel": 80,
+        "timers": [{"timerId": "a", "seconds": 10}],
+        "temperatureAlerts": {"high": 450},
+    }
+    after_reset = reset_board.parse_device_status("FE", current_status=populated_status)
+    assert after_reset is not None
+    assert after_reset["mode"] == grills_lib.IOTDeviceMode.OFF
+    assert after_reset["errorFlags"] == 0
+    assert after_reset["statusFlags"] == 0
+    assert after_reset["notificationFlags"] == 0
+    assert after_reset["smartCookModeFlags"] == 0
+    assert after_reset["grillTemp"] == {"temperature": 0}
+    assert after_reset["temperatureUnit"] == "F"
+    assert after_reset["timestamp"] > 1
+    for cleared_key in (
+        "probes",
+        "smokerTemp",
+        "recipe",
+        "fanSpeed",
+        "smokeLevel",
+        "griddleSetTemp",
+        "pelletLevel",
+    ):
+        assert cleared_key not in after_reset
+    assert after_reset["timers"] == [{"timerId": "a", "seconds": 10}]
+    assert after_reset["temperatureAlerts"] == {"high": 450}
+
+    clean_nulls = reset_board.parse_device_status(
+        "FE", current_status={"timers": None, "temperatureAlerts": None}
+    )
+    assert clean_nulls is not None
+    assert "timers" not in clean_nulls
+    assert "temperatureAlerts" not in clean_nulls
+
+    # Falsy implicit undefined return yields None.
+    silent_board = grills_lib.ControlBoard.from_dict(
+        {
+            "name": "PB_SILENT",
+            "control_board_commands": [],
+            "status_function": None,
+            "temperature_function": None,
+            "device_status_function": "status.mode = 2;",
+        }
+    )
+    assert silent_board.parse_device_status("FE") is None
