@@ -16,7 +16,7 @@ from aiohttp.web import (
 from pytest import fixture, raises
 
 from pytboss import wss
-from pytboss.exceptions import GrillUnavailable, NotConnectedError
+from pytboss.exceptions import GrillUnavailable, NotConnectedError, Unauthorized
 
 
 @fixture
@@ -996,3 +996,541 @@ async def test_a_cancellation_aimed_at_the_caller_is_still_honoured(
         never.set()
         hang_task.cancel()
         await asyncio.gather(hang_task, return_exceptions=True)
+
+
+async def test_auth_websocket_connects_and_sends_auth_frame(
+    session: ClientSession,
+) -> None:
+    received_auth: list[dict] = []
+
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        msg = await ws.receive_json()
+        received_auth.append(msg)
+        await ws.send_json({"type": "auth", "success": True})
+        async for req in ws:
+            payload = req.json()
+            await ws.send_json({"id": payload["id"], "result": {"ok": True}})
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token="secret-jwt",
+            auth_env="prod",
+        )
+        await conn.connect()
+        try:
+            assert received_auth == [
+                {"type": "auth", "credential": "secret-jwt", "env": "prod"}
+            ]
+            assert await conn.send_command("RPC.Ping", {}) == {"ok": True}
+        finally:
+            await conn.disconnect()
+
+
+async def test_auth_websocket_omits_env_when_none(session: ClientSession) -> None:
+    received_auth: list[dict] = []
+
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        received_auth.append(await ws.receive_json())
+        await ws.send_json({"type": "auth", "success": True})
+        async for _ in ws:
+            pass
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token="secret-jwt",
+            auth_env=None,
+        )
+        await conn.connect()
+        await conn.disconnect()
+    assert received_auth == [{"type": "auth", "credential": "secret-jwt"}]
+
+
+async def test_auth_websocket_raises_unauthorized_on_rejected_auth(
+    session: ClientSession,
+) -> None:
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        await ws.receive_json()
+        await ws.send_json({"type": "auth", "success": False})
+        await ws.close()
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token="bad-token",
+        )
+        with raises(Unauthorized):
+            await conn.connect()
+        assert not conn.is_connected()
+
+
+async def test_auth_websocket_raises_unavailable_on_timeout_or_early_close(
+    session: ClientSession,
+) -> None:
+    async def hang_handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        await ws.receive_json()
+        await sleep(5)
+        return ws
+
+    async def close_handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        await ws.receive_json()
+        await ws.close()
+        return ws
+
+    app = Application()
+    app.add_routes(
+        [
+            get("/to-auth/hang", hang_handler),
+            get("/to-auth/close", close_handler),
+        ]
+    )
+    async with TestServer(app) as server, session:
+        conn_hang = wss.WebSocketConnection(
+            "hang",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token="tok",
+            auth_timeout=0.1,
+        )
+        with raises(GrillUnavailable):
+            await conn_hang.connect()
+
+        conn_close = wss.WebSocketConnection(
+            "close",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token="tok",
+        )
+        with raises(GrillUnavailable):
+            await conn_close.connect()
+
+
+async def test_auth_websocket_supports_async_token_provider_on_reconnect(
+    session: ClientSession,
+) -> None:
+    tokens = iter(["tok-1", "tok-2"])
+    received: list[str] = []
+    reconnected = Event()
+
+    async def get_token() -> str:
+        return next(tokens)
+
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        msg = await ws.receive_json()
+        received.append(msg["credential"])
+        await ws.send_json({"type": "auth", "success": True})
+        if len(received) == 1:
+            await ws.close()
+        else:
+            reconnected.set()
+            async for _ in ws:
+                pass
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token=get_token,
+        )
+        with patch.object(wss.WebSocketConnection, "_backoff_wait", AsyncMock()):
+            await conn.connect()
+            try:
+                async with timeout(3):
+                    await reconnected.wait()
+            finally:
+                await conn.disconnect()
+
+    assert received == ["tok-1", "tok-2"]
+
+
+async def test_awake_interval_sends_periodic_pings(session: ClientSession) -> None:
+    pings = 0
+    got_two = Event()
+
+    async def handler(request: Request):
+        nonlocal pings
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        async for msg in ws:
+            payload = msg.json()
+            if payload.get("method") == "RPC.Ping":
+                pings += 1
+                if pings >= 2:
+                    got_two.set()
+            await ws.send_json({"id": payload["id"], "result": None})
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            awake_interval=0.05,
+        )
+        await conn.connect()
+        try:
+            async with timeout(3):
+                await got_two.wait()
+        finally:
+            await conn.disconnect()
+    assert pings >= 2
+
+
+async def test_wss_init_validates_auth_and_awake_params() -> None:
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", auth_token="")
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", auth_token="   ")
+    with raises(TypeError):
+        wss.WebSocketConnection("g1", auth_token=123)  # type: ignore[arg-type]
+    with raises(TypeError):
+        wss.WebSocketConnection("g1", auth_env=123)  # type: ignore[arg-type]
+    with raises(TypeError):
+        wss.WebSocketConnection("g1", auth_timeout=True)
+    with raises(TypeError):
+        wss.WebSocketConnection("g1", auth_timeout="1")  # type: ignore[arg-type]
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", auth_timeout=0)
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", auth_timeout=-1)
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", auth_timeout=float("nan"))
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", auth_timeout=float("inf"))
+    with raises(TypeError):
+        wss.WebSocketConnection("g1", awake_interval=False)
+    with raises(TypeError):
+        wss.WebSocketConnection("g1", awake_interval="5")  # type: ignore[arg-type]
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", awake_interval=0)
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", awake_interval=-1)
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", awake_interval=float("nan"))
+    with raises(ValueError):
+        wss.WebSocketConnection("g1", awake_interval=float("inf"))
+
+    # Trailing slash on base_url and whitespace on auth_env are normalized.
+    conn = wss.WebSocketConnection(
+        "g1", base_url="wss://example.com/", auth_token="tok", auth_env="   "
+    )
+    assert conn._url == "wss://example.com/to-auth/g1"
+    assert conn._auth_env is None
+
+    conn_stage = wss.WebSocketConnection("g1", auth_token="tok", auth_env="  stage  ")
+    assert conn_stage._auth_env == "stage"
+
+
+async def test_auth_ignores_pre_auth_noise_and_non_bool_success(
+    session: ClientSession,
+) -> None:
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        await ws.receive_json()
+        await ws.send_bytes(b"\x00\x01")
+        await ws.send_str("not-json")
+        await ws.send_json([1, 2, 3])
+        await ws.send_json({"status": ["FE0B"]})
+        await ws.send_json({"type": "auth", "success": "true"})
+        await ws.send_json({"type": "auth", "success": 1})
+        await ws.send_json({"type": "auth", "success": True})
+        async for _ in ws:
+            pass
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token=lambda: "sync-token",
+        )
+        await conn.connect()
+        assert conn.is_connected()
+        await conn.disconnect()
+
+
+async def test_auth_resolves_token_before_opening_socket_and_enforces_timeout(
+    session: ClientSession,
+) -> None:
+    ws_opened = False
+
+    async def handler(request: Request):
+        nonlocal ws_opened
+        ws_opened = True
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        return ws
+
+    async def hanging_token() -> str:
+        await sleep(5)
+        return "never"
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn_hang = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token=hanging_token,
+            auth_timeout=0.05,
+        )
+        with raises(GrillUnavailable):
+            await conn_hang.connect()
+        assert not ws_opened
+
+        conn_empty = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token=lambda: "   ",
+        )
+        with raises(Unauthorized):
+            await conn_empty.connect()
+        assert not ws_opened
+
+
+async def test_auth_failure_closes_owned_session() -> None:
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        await ws.receive_json()
+        await ws.send_json({"type": "auth", "success": False, "message": "expired"})
+        async for _ in ws:
+            pass
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=None,
+            base_url=str(server.make_url("")),
+            auth_token="expired-tok",
+        )
+        with raises(Unauthorized, match="expired"):
+            await conn.connect()
+        assert conn._session is None
+
+
+async def test_static_token_unauthorized_on_reconnect_stops_subscribe_and_awake(
+    session: ClientSession,
+) -> None:
+    attempts = 0
+
+    async def handler(request: Request):
+        nonlocal attempts
+        attempts += 1
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        await ws.receive_json()
+        if attempts == 1:
+            await ws.send_json({"type": "auth", "success": True})
+            await ws.close()
+        else:
+            await ws.send_json({"type": "auth", "success": False, "error": "revoked"})
+            await ws.close()
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token="static-tok",
+            # Long interval proves _awake_task was cancelled, not naturally exited.
+            awake_interval=30.0,
+        )
+        with patch.object(wss.WebSocketConnection, "_backoff_wait", AsyncMock()):
+            await conn.connect()
+            assert conn._subscribe_task is not None
+            assert conn._awake_task is not None
+            async with timeout(3):
+                await conn._subscribe_task
+            assert not conn._keep_running
+            assert not conn._subscribed.is_set()
+            await asyncio.gather(conn._awake_task, return_exceptions=True)
+            assert conn._awake_task.cancelled()
+            await conn.disconnect()
+            assert conn._awake_task is None
+    assert attempts == 2
+
+
+async def test_callable_token_retries_after_unauthorized_on_reconnect(
+    session: ClientSession, caplog
+) -> None:
+    tokens = iter(["tok-1", "bad-tok", "tok-2"])
+    reconnected = Event()
+    received: list[str] = []
+
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        msg = await ws.receive_json()
+        cred = msg["credential"]
+        received.append(cred)
+        if cred == "bad-tok":
+            await ws.send_json({"type": "auth", "success": False, "error": "bad jwt"})
+            await ws.close()
+            return ws
+        await ws.send_json({"type": "auth", "success": True})
+        if cred == "tok-1":
+            await ws.close()
+        else:
+            reconnected.set()
+            async for _ in ws:
+                pass
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token=lambda: next(tokens),
+        )
+        with (
+            caplog.at_level("WARNING"),
+            patch.object(
+                wss.WebSocketConnection, "_backoff_wait", AsyncMock()
+            ) as mock_wait,
+        ):
+            await conn.connect()
+            try:
+                async with timeout(3):
+                    await reconnected.wait()
+            finally:
+                await conn.disconnect()
+    assert received == ["tok-1", "bad-tok", "tok-2"]
+    mock_wait.assert_awaited_once_with(1.0)
+    assert any(
+        r.levelname == "WARNING" and "bad jwt" in r.message and "1.00s" in r.message
+        for r in caplog.records
+    )
+
+
+async def test_external_cancellation_of_connect_cancels_auth_task_and_closes_socket(
+    session: ClientSession,
+) -> None:
+    auth_received = Event()
+    server_closed = Event()
+
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        await ws.receive_json()
+        auth_received.set()
+        async for _ in ws:
+            pass
+        server_closed.set()
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token="tok",
+            auth_timeout=5.0,
+        )
+        connect_task = create_task(conn.connect())
+        async with timeout(3):
+            await auth_received.wait()
+        connect_task.cancel()
+        with raises(asyncio.CancelledError):
+            await connect_task
+        async with timeout(3):
+            await server_closed.wait()
+        assert conn._connect_task is None
+        assert not conn.is_connected()
+
+
+async def test_stop_subscribing_cleans_awake_and_dispatch_when_subscribe_is_none(
+    session: ClientSession,
+) -> None:
+    conn = wss.WebSocketConnection("_grill_id_", session=session, awake_interval=30.0)
+    never = Event()
+    conn._awake_task = create_task(never.wait())
+    conn._dispatch_task = create_task(never.wait())
+    conn._subscribed.set()
+    await conn._stop_subscribing()
+    assert conn._awake_task is None
+    assert conn._dispatch_task is None
+    assert not conn._subscribed.is_set()
+
+
+async def test_disconnect_during_auth_handshake_cancels_cleanly(
+    session: ClientSession,
+) -> None:
+    auth_received = Event()
+
+    async def handler(request: Request):
+        ws = WebSocketResponse()
+        await ws.prepare(request)
+        await ws.receive_json()
+        auth_received.set()
+        await sleep(5)
+        return ws
+
+    app = Application()
+    app.add_routes([get("/to-auth/_grill_id_", handler)])
+    async with TestServer(app) as server, session:
+        conn = wss.WebSocketConnection(
+            "_grill_id_",
+            session=session,
+            base_url=str(server.make_url("")),
+            auth_token="tok",
+            auth_timeout=5.0,
+        )
+        connect_task = create_task(conn.connect())
+        async with timeout(3):
+            await auth_received.wait()
+        await conn.disconnect()
+        with raises(NotConnectedError):
+            await connect_task
+        assert not conn.is_connected()
