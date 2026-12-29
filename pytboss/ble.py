@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 from collections.abc import Callable
 from uuid import UUID
 
@@ -18,7 +19,7 @@ from bleak import BleakClient, BleakGATTCharacteristic, BLEDevice
 from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache
 
-from .exceptions import NotConnectedError
+from .exceptions import NotConnectedError, RPCError, Unauthorized
 from .transport import Transport
 
 _LOGGER = logging.getLogger("pytboss")
@@ -41,6 +42,12 @@ CHAR_RPC_RX_CTL = _uuid("_mOS_RPC_rx_ctl_")
 DisconnectCallback = Callable[[BleakClient], None]
 """A callback function called when the BLE connection is disconnected."""
 
+DEFAULT_WRITE_PACKET_SIZE = 20
+"""Default BLE GATT write chunk size (ATT MTU 23 minus 3-byte ATT header)."""
+
+MAX_WRITE_PACKET_SIZE = 512
+"""Upper bound on negotiated BLE GATT write chunk size (ATT max value length)."""
+
 MAX_RPC_RESPONSE_SIZE = 64 * 1024
 """The largest reply, in bytes, that this transport will read.
 
@@ -56,24 +63,49 @@ class BleConnection(Transport):
 
     _ble_device: BLEDevice | None = None
     _ble_client: BleakClient | None = None
+    _configured_write_packet_size: int = DEFAULT_WRITE_PACKET_SIZE
+    _write_packet_size: int = DEFAULT_WRITE_PACKET_SIZE
 
     def __init__(
         self,
         ble_device: BLEDevice,
         disconnect_callback: DisconnectCallback | None = None,
         loop: asyncio.AbstractEventLoop | None = None,
+        *,
+        write_packet_size: int = DEFAULT_WRITE_PACKET_SIZE,
     ) -> None:
         """Initializes a BleConnection.
 
         :param ble_device: The BLE device for the transport.
         :param disconnect_callback: The function to call when the BLE connection closes.
         :param loop: The asyncio loop to use. If `None`, the code uses the default loop.
+        :param write_packet_size: Initial BLE GATT write chunk size in bytes
+            (default `20`, must be in `20..512`). Call `optimize_packet_size()`
+            after connecting to probe a larger MTU-derived chunk size.
+        :raise TypeError: If `write_packet_size` is not an `int` (or is a `bool`).
+        :raise ValueError: If `write_packet_size` is outside `20..512`.
         """
+        if isinstance(write_packet_size, bool) or not isinstance(
+            write_packet_size, int
+        ):
+            raise TypeError(
+                f"write_packet_size must be an int, not "
+                f"{type(write_packet_size).__name__}"
+            )
+        if not DEFAULT_WRITE_PACKET_SIZE <= write_packet_size <= MAX_WRITE_PACKET_SIZE:
+            raise ValueError(
+                f"write_packet_size must be in "
+                f"{DEFAULT_WRITE_PACKET_SIZE}..{MAX_WRITE_PACKET_SIZE}, "
+                f"got {write_packet_size}"
+            )
         super().__init__(loop=loop)
         self._ble_device: BLEDevice = ble_device
         self._disconnect_callback = disconnect_callback
+        self._configured_write_packet_size = write_packet_size
+        self._write_packet_size = write_packet_size
         self._is_connected = False
         self._reconnecting = False
+        self._optimize_lock = asyncio.Lock()
         # Lets only one connect, disconnect or reset_device run at a time. A
         # connection takes some seconds. During that time, a caller that
         # reconnects from discovery can start many more. For example, Home
@@ -145,6 +177,7 @@ class BleConnection(Transport):
         # because a reconnect can already have put a new client here.
         if self._ble_client is client:
             self._ble_client = None
+            self._write_packet_size = self._configured_write_packet_size
         # Bleak calls this function synchronously, so the code must schedule
         # the cleanup as a task. Bleak also calls it while the loop stops.
         # Then, the schedule step raises an error in the bleak callback, so
@@ -180,6 +213,7 @@ class BleConnection(Transport):
             # transports raise `NotConnectedError`.
             self._ble_client = None
         self._is_connected = False
+        self._write_packet_size = self._configured_write_packet_size
         # Do not let the bleak disconnect callback do this. If
         # `disconnect()` raised an error above, or if the backend does not
         # call the callback for a disconnect that this code starts, no other
@@ -221,27 +255,149 @@ class BleConnection(Transport):
         """Returns True if the device is connected."""
         return self._is_connected
 
-    async def _send_prepared_command(self, cmd: dict):
+    @property
+    def write_packet_size(self) -> int:
+        """Current BLE GATT write chunk size in bytes."""
+        return self._write_packet_size
+
+    async def optimize_packet_size(self, *, timeout: float = 8.0) -> int:
+        """Probes whether the connected grill accepts larger BLE GATT writes.
+
+        Mirrors `DansonsBLEProtocol.optimize()` in the Pit Boss app: computes a
+        candidate chunk size from `client.mtu_size - 3` (clamped to
+        `DEFAULT_WRITE_PACKET_SIZE..MAX_WRITE_PACKET_SIZE`) and verifies it with
+        a test `RPC.Ping` sent at the candidate chunk size without changing
+        `write_packet_size` for concurrent commands. Commits the candidate size
+        only if the probe succeeds on the same connection; otherwise keeps the
+        previous `write_packet_size`.
+
+        :param timeout: Seconds to wait for the test `RPC.Ping` reply.
+        :raise TypeError: If `timeout` is not an `int` or `float` (or is a `bool`).
+        :raise ValueError: If `timeout` is not finite and positive.
+        :raise NotConnectedError: If not currently connected (or disconnected
+            mid-probe).
+        :raise Unauthorized: If the grill rejects the probe with an auth error.
+        :return: The active write packet size in bytes after probing.
+        """
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            raise TypeError(
+                f"timeout must be a finite positive number, not {type(timeout).__name__}"
+            )
+        try:
+            probe_timeout = float(timeout)
+        except OverflowError as ex:
+            raise ValueError(
+                f"timeout must be a finite positive number, got {timeout!r}"
+            ) from ex
+        if not math.isfinite(probe_timeout) or probe_timeout <= 0:
+            raise ValueError(
+                f"timeout must be a finite positive number, got {timeout!r}"
+            )
+
+        async with self._optimize_lock:
+            client = self._ble_client
+            if not self._is_connected or client is None:
+                raise NotConnectedError("Not connected")
+
+            raw_mtu = getattr(client, "mtu_size", None)
+            if not isinstance(raw_mtu, int) or isinstance(raw_mtu, bool):
+                return self._write_packet_size
+            candidate = min(
+                MAX_WRITE_PACKET_SIZE, max(DEFAULT_WRITE_PACKET_SIZE, raw_mtu - 3)
+            )
+            if candidate <= self._write_packet_size:
+                return self._write_packet_size
+
+            try:
+                await self._send_probe_command(
+                    client,
+                    "RPC.Ping",
+                    {"something": "a" * candidate},
+                    chunk_size=candidate,
+                    timeout=probe_timeout,
+                )
+            except Unauthorized:
+                raise
+            except (TimeoutError, BleakError, RPCError) as ex:
+                if self._ble_client is not client or not self._is_connected:
+                    raise NotConnectedError(
+                        "Disconnected during BLE packet size probe"
+                    ) from ex
+                _LOGGER.debug(
+                    "BLE packet size probe (%d bytes) failed, keeping %d bytes: %s",
+                    candidate,
+                    self._write_packet_size,
+                    ex,
+                )
+                return self._write_packet_size
+
+            if self._ble_client is not client or not self._is_connected:
+                raise NotConnectedError("Disconnected during BLE packet size probe")
+            self._write_packet_size = candidate
+            _LOGGER.debug("Negotiated BLE write packet size: %d bytes", candidate)
+            return self._write_packet_size
+
+    async def _send_probe_command(
+        self,
+        expected_client: BleakClient,
+        method: str,
+        params: dict,
+        *,
+        chunk_size: int,
+        timeout: float,
+    ) -> object:
+        """Sends a single RPC using an explicit `chunk_size` without mutating state."""
+        cmd = await self._prepare_command(method, params)
+        cmd_id = cmd["id"]
+        fut: asyncio.Future[object] = self._loop.create_future()
+        async with self._lock:
+            self._rpc_futures[cmd_id] = fut
+        try:
+            async with asyncio.timeout(timeout):
+                await self._write_prepared_command(
+                    cmd, chunk_size=chunk_size, expected_client=expected_client
+                )
+                return await fut
+        finally:
+            self._rpc_futures.pop(cmd_id, None)
+            if fut.done() and not fut.cancelled():
+                fut.exception()
+
+    async def _write_prepared_command(
+        self,
+        cmd: dict,
+        *,
+        chunk_size: int | None = None,
+        expected_client: BleakClient | None = None,
+    ) -> None:
         if self._ble_client is None:
             # Raise an error. Do not only return. Before, the code returned
             # with no error. Then the caller waited for a reply to a command
             # that was not sent, until the full timeout expired.
             raise NotConnectedError("Not connected")
-        payload = json.dumps(cmd)
+        payload = json.dumps(cmd).encode("utf-8")
         async with self._lock:
-            # Read the client again while the code holds the lock.
+            # Read the client and chunk size while holding the lock.
             # `_on_disconnected` clears `_ble_client`, so the check above can be
             # old when the writes occur. The client can change at each `await`
             # between chunks. Keep the client in a local variable. Then, if the
             # connection closes during the payload, bleak raises its own error.
             # If not, the code raises `AttributeError` on `None`.
             client = self._ble_client
-            if client is None:
+            if client is None or (
+                expected_client is not None and client is not expected_client
+            ):
                 raise NotConnectedError("Not connected")
+            effective_chunk_size = (
+                chunk_size if chunk_size is not None else self._write_packet_size
+            )
             await client.write_gatt_char(CHAR_RPC_TX_CTL, _encode_len(len(payload)))
-            for i in range(0, len(payload), 20):
-                chunk = bytearray(payload[i : i + 20].encode("utf-8"))
+            for i in range(0, len(payload), effective_chunk_size):
+                chunk = bytearray(payload[i : i + effective_chunk_size])
                 await client.write_gatt_char(CHAR_RPC_DATA, chunk)
+
+    async def _send_prepared_command(self, cmd: dict):
+        await self._write_prepared_command(cmd)
 
     async def _on_rpc_data_received(
         self, unused_char: BleakGATTCharacteristic, data: bytearray
