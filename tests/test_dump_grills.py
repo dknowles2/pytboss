@@ -15,7 +15,7 @@ from aiohttp import ClientConnectionError, ClientResponseError
 
 from pytboss.auth import Auth0Tokens
 from pytboss.exceptions import Error, Unauthorized
-from scripts.dump_grills import API_URL, GrillApi
+from scripts.dump_grills import API_URL, GrillApi, fetch_all_grills
 
 
 @pytest.fixture(autouse=True)
@@ -207,6 +207,236 @@ async def test_unsuccessful_payload_is_raised():
         await api.login()
         with pytest.raises(Error, match="nope"):
             await api.get_grill_details(1)
+
+
+def _grill_with_board(name: str, board: str = "PBL") -> dict:
+    return {"name": name, "control_board": {"name": board}}
+
+
+async def test_fetch_all_grills_scans_past_min_scan_id_and_trims_tail_misses():
+    api = MagicMock(spec=GrillApi)
+    api.last_status = 404
+    by_id = {
+        1: _grill_with_board("G1"),
+        5: _grill_with_board("G5"),
+        7: _grill_with_board("G7"),
+    }
+    api.get_grill_details = AsyncMock(side_effect=lambda i: by_id.get(i, {}))
+
+    grills, skipped = await fetch_all_grills(
+        api, start_id=1, min_scan_id=5, max_grill_id=20, max_consecutive_misses=3
+    )
+
+    assert sorted(grills) == ["G1", "G5", "G7"]
+    # Stopped at ID 10 (IDs 8, 9, 10 were 3 consecutive misses past min_scan_id=5).
+    assert api.get_grill_details.await_count == 10
+    # Trailing sentinel misses (8, 9, 10) are excluded; only real gaps remain.
+    assert skipped == [2, 3, 4, 6]
+
+
+async def test_fetch_all_grills_misses_before_min_scan_id_do_not_carry_over():
+    """Misses before min_scan_id must not count toward stopping at min_scan_id."""
+    api = MagicMock(spec=GrillApi)
+    api.last_status = 404
+    by_id = {6: _grill_with_board("G6")}
+    api.get_grill_details = AsyncMock(side_effect=lambda i: by_id.get(i, {}))
+
+    grills, skipped = await fetch_all_grills(
+        api, start_id=1, min_scan_id=5, max_grill_id=12, max_consecutive_misses=2
+    )
+
+    # IDs 1..4 missed before min_scan_id=5; ID 5 missed (count=1 < 2), so ID 6
+    # is still fetched, then IDs 7 and 8 miss (count=2) and stop the scan.
+    assert list(grills) == ["G6"]
+    assert api.get_grill_details.await_count == 8
+    assert skipped == [1, 2, 3, 4, 5]
+
+
+async def test_fetch_all_grills_keeps_both_boards_and_handles_alternating_duplicates():
+    api = MagicMock(spec=GrillApi)
+    api.last_status = 404
+    by_id = {
+        1: {**_grill_with_board("PB1150DX", "PBL2"), "id": 1},
+        2: {**_grill_with_board("PB1150DX", "PBL3"), "id": 2},
+        3: {**_grill_with_board("PB1150DX", "PBL2"), "id": 3},
+    }
+    api.get_grill_details = AsyncMock(side_effect=lambda i: by_id.get(i, {}))
+
+    grills, _ = await fetch_all_grills(
+        api, start_id=1, min_scan_id=1, max_grill_id=5, max_consecutive_misses=1
+    )
+
+    assert sorted(grills) == ["PB1150DX", "PB1150DX (PBL3)"]
+    assert grills["PB1150DX (PBL3)"]["id"] == 2
+    assert grills["PB1150DX"]["id"] == 3
+
+
+async def test_fetch_all_grills_preserves_5xx_in_skipped_during_tail_404_window():
+    """An isolated 500 inside the trailing 404 window must remain in skipped."""
+    api = MagicMock(spec=GrillApi)
+    outcomes = {
+        1: (200, _grill_with_board("G1")),
+        2: (500, {}),
+        3: (404, {}),
+        4: (404, {}),
+    }
+
+    async def get_details(i: int) -> dict:
+        status, payload = outcomes.get(i, (404, {}))
+        api.last_status = status
+        return payload
+
+    api.get_grill_details = AsyncMock(side_effect=get_details)
+
+    grills, skipped = await fetch_all_grills(
+        api,
+        start_id=1,
+        min_scan_id=2,
+        max_grill_id=10,
+        max_consecutive_misses=2,
+        max_consecutive_server_errors=3,
+    )
+
+    assert list(grills) == ["G1"]
+    assert skipped == [2]
+
+
+async def test_fetch_all_grills_resets_server_error_counter_on_404():
+    """Non-consecutive 500s below max_consecutive_server_errors do not abort."""
+    api = MagicMock(spec=GrillApi)
+    outcomes = {
+        1: (500, {}),
+        2: (404, {}),
+        3: (500, {}),
+        4: (200, _grill_with_board("G4")),
+        5: (404, {}),
+        6: (404, {}),
+    }
+
+    async def get_details(i: int) -> dict:
+        status, payload = outcomes.get(i, (404, {}))
+        api.last_status = status
+        return payload
+
+    api.get_grill_details = AsyncMock(side_effect=get_details)
+
+    grills, skipped = await fetch_all_grills(
+        api,
+        start_id=1,
+        min_scan_id=5,
+        max_grill_id=10,
+        max_consecutive_misses=2,
+        max_consecutive_server_errors=2,
+    )
+
+    assert list(grills) == ["G4"]
+    assert skipped == [1, 2, 3]
+
+
+async def test_last_status_resets_on_exception():
+    api, _ = make_api(grill_response(), error_response(403))
+    with logins("token-0"):
+        await api.login()
+        await api.get_grill_details(1)
+        assert api.last_status == 200
+        with pytest.raises(ClientResponseError):
+            await api.get_grill_details(2)
+        assert api.last_status is None
+
+
+async def test_fetch_all_grills_aborts_on_consecutive_server_errors():
+    """Sustained 5xx errors must raise instead of silently truncating grills.json."""
+    api, _ = make_api(*[error_response(500)] * 9)
+    with logins("token-0"):
+        await api.login()
+        with pytest.raises(Error, match="consecutive server errors"):
+            await fetch_all_grills(
+                api,
+                start_id=1,
+                min_scan_id=1,
+                max_grill_id=10,
+                max_consecutive_misses=5,
+                max_consecutive_server_errors=3,
+            )
+
+
+async def test_fetch_all_grills_warns_when_hitting_max_grill_id(caplog):
+    api = MagicMock(spec=GrillApi)
+    api.last_status = 200
+    api.get_grill_details = AsyncMock(side_effect=lambda i: _grill_with_board(f"G{i}"))
+
+    with caplog.at_level("WARNING"):
+        grills, skipped = await fetch_all_grills(
+            api, start_id=1, min_scan_id=1, max_grill_id=3, max_consecutive_misses=2
+        )
+
+    assert sorted(grills) == ["G1", "G2", "G3"]
+    assert skipped == []
+    assert "Reached max_grill_id (3)" in caplog.text
+
+
+async def test_fetch_all_grills_empty_range_does_not_warn(caplog):
+    api = MagicMock(spec=GrillApi)
+    with caplog.at_level("WARNING"):
+        grills, skipped = await fetch_all_grills(
+            api, start_id=5, min_scan_id=5, max_grill_id=3
+        )
+    assert grills == {}
+    assert skipped == []
+    assert "Reached max_grill_id" not in caplog.text
+
+
+async def test_fetch_all_grills_keeps_skipped_sorted_across_404_and_500():
+    """A 404 followed by a 500 and a later hit must preserve ascending skipped order."""
+    api = MagicMock(spec=GrillApi)
+    outcomes = {
+        1: (200, _grill_with_board("G1")),
+        2: (404, {}),
+        3: (500, {}),
+        4: (200, _grill_with_board("G4")),
+        5: (404, {}),
+        6: (404, {}),
+    }
+
+    async def get_details(i: int) -> dict:
+        status, payload = outcomes.get(i, (404, {}))
+        api.last_status = status
+        return payload
+
+    api.get_grill_details = AsyncMock(side_effect=get_details)
+
+    grills, skipped = await fetch_all_grills(
+        api, start_id=1, min_scan_id=2, max_grill_id=10, max_consecutive_misses=2
+    )
+
+    assert sorted(grills) == ["G1", "G4"]
+    assert skipped == [2, 3]
+
+
+async def test_fetch_all_grills_empty_200_flushes_trailing_404_misses():
+    """An unexpected empty 200 payload flushes prior 404 misses into skipped."""
+    api = MagicMock(spec=GrillApi)
+    outcomes = {
+        1: (200, _grill_with_board("G1")),
+        2: (404, {}),
+        3: (200, {}),
+        4: (404, {}),
+        5: (404, {}),
+    }
+
+    async def get_details(i: int) -> dict:
+        status, payload = outcomes.get(i, (404, {}))
+        api.last_status = status
+        return payload
+
+    api.get_grill_details = AsyncMock(side_effect=get_details)
+
+    grills, skipped = await fetch_all_grills(
+        api, start_id=1, min_scan_id=2, max_grill_id=10, max_consecutive_misses=2
+    )
+
+    assert list(grills) == ["G1"]
+    assert skipped == [2, 3]
 
 
 async def test_refresh_token_login_and_rotation_on_401():

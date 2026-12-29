@@ -22,7 +22,7 @@ from aiohttp import ClientSession
 from aiohttp.client_exceptions import ClientConnectionError, ClientResponseError
 
 from pytboss.auth import async_login, async_login_with_refresh_token
-from pytboss.exceptions import Error, InvalidGrill
+from pytboss.exceptions import Error
 
 logging.basicConfig(level=logging.DEBUG)  # Log all HTTP requests to stderr.
 
@@ -106,8 +106,16 @@ def _trim_board(board: dict[str, Any]) -> dict[str, Any]:
 # The maximum number of new logins for one full run, not for each request.
 # When a session expires or changes, a 401 can occur during the run. A new
 # login fixes this. But if the credentials are really bad, the script must not
-# log in again for each of the 149 IDs.
+# log in again for each grill ID.
 MAX_RELOGINS = 3
+
+# Always scan at least through ID 149 (matching historical behavior), then keep
+# scanning until this many 404 misses occur since the last found grill (ignoring
+# isolated 5xx errors) or MAX_GRILL_ID is reached.
+MIN_SCAN_ID = 150
+MAX_GRILL_ID = 1000
+MAX_CONSECUTIVE_MISSES = 50
+MAX_CONSECUTIVE_SERVER_ERRORS = 5
 
 # The script sends this only with the login request, not with the other
 # requests. This is intentional. It selects the country of the vendor's store,
@@ -139,6 +147,7 @@ class GrillApi:
         self._refresh_token = refresh_token
         self._relogins_left = max_relogins
         self._headers: dict[str, str] = {}
+        self.last_status: int | None = None
 
     async def _login(self) -> dict[str, str]:
         """Logs in on a separate session, and returns the auth headers."""
@@ -203,6 +212,7 @@ class GrillApi:
         The code raises client errors other than 401 and 404 with no change.
         """
         _LOGGER.info("Fetching grill details for grill_id: %s", grill_id)
+        self.last_status = None
         for attempt in range(1, attempts + 1):
             try:
                 resp = await self._session.get(
@@ -213,6 +223,7 @@ class GrillApi:
             except ClientResponseError as ex:
                 if ex.status == 404:
                     _LOGGER.warning("Unknown grill ID: %s", grill_id)
+                    self.last_status = 404
                     return {}
                 if ex.status == 401:
                     if attempt == attempts or not await self._relogin():
@@ -226,6 +237,7 @@ class GrillApi:
                         ex.status,
                         attempts,
                     )
+                    self.last_status = ex.status
                     return {}
                 else:
                     _LOGGER.warning(
@@ -238,6 +250,7 @@ class GrillApi:
             else:
                 if resp_json["status"] != "success":
                     raise Error(resp_json["message"])
+                self.last_status = 200
                 return resp_json["data"]["grill"]
 
             delay = 2**attempt
@@ -247,11 +260,115 @@ class GrillApi:
         raise Error(f"Could not fetch grill_id {grill_id}")
 
 
+async def fetch_all_grills(
+    api: GrillApi,
+    *,
+    start_id: int = 1,
+    min_scan_id: int = MIN_SCAN_ID,
+    max_grill_id: int = MAX_GRILL_ID,
+    max_consecutive_misses: int = MAX_CONSECUTIVE_MISSES,
+    max_consecutive_server_errors: int = MAX_CONSECUTIVE_SERVER_ERRORS,
+) -> tuple[dict[str, dict[str, Any]], list[int]]:
+    """Fetches grill definitions by ID, scanning past `min_scan_id` until misses stop.
+
+    Always scans IDs `start_id` through `min_scan_id - 1` so gaps in older IDs
+    never stop the scan early. Starting at `min_scan_id`, tracks 404 probe
+    misses since the last found grill (ignoring isolated 5xx errors so a
+    permanent 500 ID does not prevent termination) and stops after
+    `max_consecutive_misses` such 404 misses, excluding only those trailing 404
+    probe misses from `skipped` (any 5xx IDs remain in `skipped`). Raises
+    `Error` if `max_consecutive_server_errors` consecutive IDs fail with 5xx
+    errors.
+    """
+    grills: dict[str, dict[str, Any]] = {}
+    skipped: list[int] = []
+    trailing_404_misses: list[int] = []
+    consecutive_server_errors = 0
+    stopped_on_misses = False
+
+    for i in range(start_id, max_grill_id + 1):
+        grill = await api.get_grill_details(i)
+        if not grill:
+            status = getattr(api, "last_status", None)
+            if isinstance(status, int) and status >= 500:
+                skipped.append(i)
+                consecutive_server_errors += 1
+                if consecutive_server_errors >= max_consecutive_server_errors:
+                    raise Error(
+                        f"Aborting grill scan at grill_id {i} after "
+                        f"{consecutive_server_errors} consecutive server errors"
+                    )
+                continue
+            consecutive_server_errors = 0
+            if status == 404 and i >= min_scan_id:
+                trailing_404_misses.append(i)
+                if len(trailing_404_misses) >= max_consecutive_misses:
+                    _LOGGER.info(
+                        "Stopping scan at grill_id %d after %d 404 misses",
+                        i,
+                        len(trailing_404_misses),
+                    )
+                    stopped_on_misses = True
+                    break
+            else:
+                if trailing_404_misses:
+                    skipped.extend(trailing_404_misses)
+                    trailing_404_misses.clear()
+                skipped.append(i)
+            continue
+
+        if trailing_404_misses:
+            skipped.extend(trailing_404_misses)
+            trailing_404_misses.clear()
+        consecutive_server_errors = 0
+
+        # Some models occur two times, with two control board generations.
+        # If the key was only the name, the higher ID would replace the
+        # data of the other board, with no error. Then grills with the
+        # older board could not find that model. For PBL2, this removed
+        # the only rows that have that board. Keep the two. The higher ID
+        # uses the model name as its key.
+        name = grill["name"]
+        board = grill["control_board"]["name"]
+        if (prev := grills.get(name)) is not None:
+            prev_board = prev["control_board"]["name"]
+            if prev_board == board:
+                _LOGGER.warning("Duplicate row for %s on board %s", name, board)
+            else:
+                stale_key = f"{name} ({board})"
+                if stale_key in grills:
+                    _LOGGER.warning(
+                        "Replacing earlier %s entry for %s on board %s",
+                        stale_key,
+                        name,
+                        board,
+                    )
+                    del grills[stale_key]
+                _LOGGER.info(
+                    "%s is served on boards %s and %s; keeping both",
+                    name,
+                    prev_board,
+                    board,
+                )
+                grills[f"{name} ({prev_board})"] = prev
+        grills[name] = grill
+
+    if not stopped_on_misses:
+        skipped.extend(trailing_404_misses)
+        if max_grill_id >= start_id:
+            _LOGGER.warning(
+                "Reached max_grill_id (%d) without observing %d 404 misses",
+                max_grill_id,
+                max_consecutive_misses,
+            )
+
+    skipped.sort()
+    return grills, skipped
+
+
 async def main():
     cfg = ConfigParser()
     cfg.read(str(Path.home() / ".pitboss"))
-    grills = {}
-    skipped = []
     refresh_token = cfg.get("pitboss", "refresh_token", fallback=None)
     async with ClientSession() as session:
         if refresh_token:
@@ -261,36 +378,7 @@ async def main():
                 session, cfg["pitboss"]["username"], cfg["pitboss"]["password"]
             )
         await api.login()
-        for i in range(1, 150):
-            try:
-                grill = await api.get_grill_details(i)
-                if not grill:
-                    skipped.append(i)
-                    continue
-            except InvalidGrill:
-                break
-
-            # Some models occur two times, with two control board generations.
-            # If the key was only the name, the higher ID would replace the
-            # data of the other board, with no error. Then grills with the
-            # older board could not find that model. For PBL2, this removed
-            # the only rows that have that board. Keep the two. The higher ID
-            # uses the model name as its key.
-            name = grill["name"]
-            board = grill["control_board"]["name"]
-            if (prev := grills.get(name)) is not None:
-                prev_board = prev["control_board"]["name"]
-                if prev_board == board:
-                    _LOGGER.warning("Duplicate row for %s on board %s", name, board)
-                else:
-                    _LOGGER.info(
-                        "%s is served on boards %s and %s; keeping both",
-                        name,
-                        prev_board,
-                        board,
-                    )
-                    grills[f"{name} ({prev_board})"] = prev
-            grills[name] = grill
+        grills, skipped = await fetch_all_grills(api)
 
     # Log a summary. Then, if a run got less data than usual, you can see
     # it in the run output, not only in the diff.

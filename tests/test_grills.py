@@ -786,3 +786,177 @@ def test_every_override_names_a_real_model_and_stays_in_its_range(name: str):
     assert list(increments) == sorted(increments)
     assert increments[0] == grill.min_temp
     assert increments[-1] == grill.max_temp
+
+
+@pytest.mark.parametrize("grill", all_variants(), ids=idfn)
+def test_new_metadata_fields_match_json_and_are_hashable(grill: grills_lib.Grill):
+    """New metadata fields match raw JSON, reject bools for ints, and stay hashable."""
+    raw = grill.json
+    assert grill.has_recipe_functionality is bool(raw.get("has_recipe_functionality"))
+    assert grill.has_fc_functionality is bool(raw.get("has_fc_functionality"))
+    assert grill.smoke_mode_temps == grills_lib._parse_temp_steps(
+        raw.get("smoke_mode_temps")
+    )
+    assert grill.smoke_mode_temps_celsius == grills_lib._parse_temp_steps(
+        raw.get("smoke_mode_temps_celsius")
+    )
+    for attr, key in (
+        ("fan_mode_min_speed", "fan_mode_min_speed"),
+        ("fan_mode_max_speed", "fan_mode_max_speed"),
+        ("fan_mode_speed_step", "fan_mode_speed_step"),
+    ):
+        val = getattr(grill, attr)
+        expected = raw.get(key)
+        assert val == expected
+        assert val is None or (isinstance(val, int) and not isinstance(val, bool))
+
+    pid = grill.control_board.platform_id
+    assert pid == raw["control_board"].get("platform_id")
+    assert pid is None or (isinstance(pid, int) and not isinstance(pid, bool))
+
+    # Hash and equality contract: two copies of the same grill are equal and hash equal.
+    same = grills_lib.Grill.from_dict(raw)
+    assert grill == same
+    assert hash(grill) == hash(same)
+    assert hash(grill.control_board) == hash(same.control_board)
+
+
+def test_grill_from_dict_parses_smoke_fan_and_platform_fields():
+    raw = {
+        "name": "PB_TEST",
+        "lights": 1,
+        "has_mpc": 0,
+        "min_temp": 180,
+        "max_temp": 500,
+        "meat_probes": 2,
+        "temp_increment": "180/225/500",
+        "celsius_temp_increment": None,
+        "has_recipe_functionality": 1,
+        "has_fc_functionality": 0,
+        "smoke_mode_temps": "150/160/170",
+        "smoke_mode_temps_celsius": [65, 70, 75],
+        "fan_mode_min_speed": 20,
+        "fan_mode_max_speed": 100,
+        "fan_mode_speed_step": 5,
+        "control_board": {
+            "name": "PBL",
+            "platform_id": 5,
+            "control_board_commands": [],
+            "status_function": "return {};",
+            "temperature_function": "return {};",
+        },
+    }
+    grill = grills_lib.Grill.from_dict(raw)
+    assert grill.celsius_temp_increments == []
+    assert grill.has_recipe_functionality is True
+    assert grill.has_fc_functionality is False
+    assert grill.smoke_mode_temps == [150, 160, 170]
+    assert grill.smoke_mode_temps_celsius == [65, 70, 75]
+    assert grill.fan_mode_min_speed == 20
+    assert grill.fan_mode_max_speed == 100
+    assert grill.fan_mode_speed_step == 5
+    assert grill.control_board.platform_id == 5
+
+    # Two grills differing only in a hash=False list field compare unequal
+    # while sharing the same hash.
+    other = grills_lib.Grill.from_dict({**raw, "smoke_mode_temps": "150/160"})
+    assert grill != other
+    assert hash(grill) == hash(other)
+
+
+def test_grill_from_dict_omitted_optional_fields_use_defaults():
+    raw = {
+        "name": "PB_MIN",
+        "lights": 0,
+        "has_mpc": 0,
+        "min_temp": 180,
+        "max_temp": 500,
+        "meat_probes": 1,
+        "temp_increment": "180/500",
+        "control_board": {
+            "name": "PBL",
+            "control_board_commands": [],
+            "status_function": "return {};",
+            "temperature_function": "return {};",
+        },
+    }
+    grill = grills_lib.Grill.from_dict(raw)
+    assert grill.celsius_temp_increments == []
+    assert grill.has_recipe_functionality is False
+    assert grill.has_fc_functionality is False
+    assert grill.smoke_mode_temps == []
+    assert grill.smoke_mode_temps_celsius == []
+    assert grill.fan_mode_min_speed is None
+    assert grill.fan_mode_max_speed is None
+    assert grill.fan_mode_speed_step is None
+    assert grill.control_board.platform_id is None
+
+
+@pytest.mark.parametrize(
+    "raw,want",
+    [
+        (None, []),
+        ("", []),
+        ("150/ 160 /170/", [150, 160, 170]),
+        ("150/²/٣/-10/bad/170", [150, 170]),
+        ([150, True, False, -5, "160", 170], [150, 170]),
+        (123, []),
+    ],
+)
+def test_parse_temp_steps_edge_cases(raw, want):
+    assert grills_lib._parse_temp_steps(raw) == want
+
+
+@pytest.mark.parametrize(
+    "raw,want",
+    [
+        (None, None),
+        (True, None),
+        (False, None),
+        ("5", None),
+        (5.0, None),
+        (-1, -1),
+        (0, 0),
+        (500, 500),
+    ],
+)
+def test_optional_int_edge_cases(raw, want):
+    result = grills_lib._optional_int(raw)
+    assert result == want
+    assert (result is None) == (want is None)
+    if want is not None:
+        assert type(result) is int
+
+
+def test_grill_from_dict_still_fails_loudly_on_bad_temp_increment():
+    raw = {
+        "name": "PB_BAD",
+        "lights": 0,
+        "has_mpc": 0,
+        "min_temp": 180,
+        "max_temp": 500,
+        "meat_probes": 1,
+        "temp_increment": "180/bad/500",
+        "control_board": {
+            "name": "PBL",
+            "control_board_commands": [],
+            "status_function": "return {};",
+            "temperature_function": "return {};",
+        },
+    }
+    with pytest.raises(ValueError):
+        grills_lib.Grill.from_dict(raw)
+
+
+def test_grill_and_control_board_positional_construction_preserved():
+    """Adding new fields at the end does not break existing positional callers."""
+    board = grills_lib.ControlBoard("PBx", {}, "return {};", "return {};")
+    assert board.platform_id is None
+    grill = grills_lib.Grill("PB_TEST", board, True, False, 180, 500, 2, [180], {}, [])
+    assert grill.has_recipe_functionality is False
+    assert grill.has_fc_functionality is False
+    assert grill.smoke_mode_temps == []
+    assert grill.smoke_mode_temps_celsius == []
+    assert grill.fan_mode_min_speed is None
+    assert grill.fan_mode_max_speed is None
+    assert grill.fan_mode_speed_step is None
