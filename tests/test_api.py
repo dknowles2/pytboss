@@ -1,5 +1,6 @@
 import asyncio
 import json
+from base64 import b64decode
 from collections.abc import Generator
 from itertools import count
 from typing import Any, ClassVar
@@ -1646,3 +1647,259 @@ async def test_clear_notification(pitboss: api.PitBoss, conn: FakeTransport):
     )
     assert (await pitboss.clear_notification(combined)) is None
     assert conn.last_mcu_command == "clear-notification(3, False)"
+
+
+async def test_list_rpcs_falls_back_to_list_ex_on_404(
+    pitboss: api.PitBoss, conn: FakeTransport
+):
+    async def send(method: str, params: dict, *, timeout=None):
+        if method == "RPC.List":
+            raise RPCError("No handler for RPC.List", code=404)
+        if method == "RPC.ListEx":
+            return ["PB.GetState", "OTA.Start"]
+        raise AssertionError(f"Unexpected RPC: {method}")
+
+    with mock.patch.object(conn, "send_command", side_effect=send) as mock_send:
+        assert await pitboss.list_rpcs() == ["PB.GetState", "OTA.Start"]
+    assert mock_send.call_args_list == [
+        mock.call("RPC.List", {}),
+        mock.call("RPC.ListEx", {}),
+    ]
+
+
+async def test_list_rpcs_fallback_narrows_non_list_and_propagates_404(
+    pitboss: api.PitBoss, conn: FakeTransport
+):
+    async def send_none(method: str, params: dict, *, timeout=None):
+        if method == "RPC.List":
+            raise RPCError("No handler", code=404)
+
+    with mock.patch.object(conn, "send_command", side_effect=send_none):
+        assert await pitboss.list_rpcs() == []
+
+    with (
+        mock.patch.object(
+            conn, "send_command", side_effect=RPCError("No handler", code=404)
+        ) as mock_send,
+        pytest.raises(RPCError) as ex,
+    ):
+        await pitboss.list_rpcs()
+    assert ex.value.code == 404
+    assert mock_send.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        RPCError("boom", code=500),
+        RPCError("no code", code=None),
+        Unauthorized("bad password", code=401),
+    ],
+)
+async def test_list_rpcs_propagates_non_404_error(
+    pitboss: api.PitBoss, conn: FakeTransport, exc: RPCError
+):
+    with (
+        mock.patch.object(conn, "send_command", side_effect=exc) as mock_send,
+        pytest.raises(type(exc)) as ex,
+    ):
+        await pitboss.list_rpcs()
+    assert ex.value is exc
+    assert mock_send.await_count == 1
+
+
+async def test_password_reset_rpcs(
+    pitboss: api.PitBoss, conn: FakeTransport, password: str
+):
+    with mock.patch.object(
+        conn, "send_command", AsyncMock(return_value=None)
+    ) as mock_send:
+        for bad_time in (True, False, 1.5, "15", None):
+            with pytest.raises(TypeError):
+                await pitboss.show_reset_password_code(bad_time)  # type: ignore[arg-type]
+        for non_pos in (0, -5):
+            with pytest.raises(ValueError):
+                await pitboss.show_reset_password_code(non_pos)
+        mock_send.assert_not_awaited()
+
+        assert (await pitboss.show_reset_password_code()) is None
+        assert (await pitboss.show_reset_password_code(30)) is None
+
+        with pytest.raises(TypeError):
+            await pitboss.do_reset_password(1234)  # type: ignore[arg-type]
+        for empty in ("", "   "):
+            with pytest.raises(ValueError):
+                await pitboss.do_reset_password(empty)
+        assert mock_send.await_count == 2
+
+        assert (await pitboss.do_reset_password("1234")) is None
+        assert mock_send.call_args_list == [
+            mock.call("PB.ShowResetPasswordCode", {"time": 15}),
+            mock.call("PB.ShowResetPasswordCode", {"time": 30}),
+            mock.call("PB.DoResetPassword", {"code": "1234"}),
+        ]
+        assert pitboss._password == b""
+
+
+async def test_do_reset_password_preserves_password_on_rpc_failure(
+    pitboss: api.PitBoss, conn: FakeTransport, password: str
+):
+    with (
+        mock.patch.object(
+            conn, "send_command", side_effect=RPCError("wrong code", code=-1)
+        ),
+        pytest.raises(RPCError),
+    ):
+        await pitboss.do_reset_password("0000")
+    assert pitboss._password == password.encode("utf-8")
+
+
+def _assert_auth_params(
+    params: dict, expected_keys: set[str], password: str, uptime: float = 100.0
+) -> None:
+    if password:
+        assert set(params) == expected_keys | {"psw"}
+        assert (
+            decode(bytes.fromhex(params["psw"]), key=timed_key(uptime)).decode()
+            == password
+        )
+    else:
+        assert set(params) == expected_keys
+
+
+async def test_mcu_firmware_and_loader_rpcs(
+    pitboss: api.PitBoss, conn: FakeTransport, password: str
+):
+    sent: list[tuple[str, dict]] = []
+
+    async def fake_send(method: str, params: dict, *, timeout=None):
+        if method == "PB.GetTime":
+            return {"time": 100.0}
+        sent.append((method, params))
+        return {"status": "ok"}
+
+    with mock.patch.object(conn, "send_command", side_effect=fake_send):
+        assert await pitboss.query_mcu_firmware_version() == {"status": "ok"}
+        assert await pitboss.load_mcu_firmware(
+            "https://fw.example", "mcu.bin", "cert.pem", "r1", "s1"
+        ) == {"status": "ok"}
+        assert await pitboss.get_mcu_firmware_status() == {"status": "ok"}
+        assert await pitboss.abort_mcu_update() == {"status": "ok"}
+        assert await pitboss.copy_file("a.js", "b.js") == {"status": "ok"}
+        assert await pitboss.load_firmware("https://fw.example", "app.js") == {
+            "status": "ok"
+        }
+        assert await pitboss.get_load_firmware_status() == {"status": "ok"}
+
+    assert [m for m, _ in sent] == [
+        "PB.QueryMCUFirmwareVersion",
+        "PB.LoadMCUFirmware",
+        "PB.LoadMCUFirmwareStatus",
+        "PB.AbortMCUUpdate",
+        "PBL.CopyFile",
+        "PBL.LoadFirmware",
+        "PBL.LoadFirmwareStatus",
+    ]
+    _assert_auth_params(sent[0][1], set(), password)
+    _assert_auth_params(
+        sent[1][1], {"baseUrl", "otaFile", "certFile", "sign_r", "sign_s"}, password
+    )
+    assert sent[1][1]["baseUrl"] == "https://fw.example"
+    assert sent[1][1]["otaFile"] == "mcu.bin"
+    assert sent[1][1]["certFile"] == "cert.pem"
+    assert sent[1][1]["sign_r"] == "r1"
+    assert sent[1][1]["sign_s"] == "s1"
+    _assert_auth_params(sent[2][1], set(), password)
+    _assert_auth_params(sent[3][1], set(), password)
+    assert sent[4][1] == {"src": "a.js", "dst": "b.js"}
+    assert sent[5][1] == {"baseurl": "https://fw.example", "filename": "app.js"}
+    assert sent[6][1] == {}
+
+
+async def test_new_getters_narrow_non_dict_replies(
+    pitboss: api.PitBoss, conn: FakeTransport
+):
+    async def send_none(method: str, params: dict, *, timeout=None):
+        if method == "PB.GetTime":
+            return {"time": 100.0}
+        return None
+
+    with mock.patch.object(conn, "send_command", side_effect=send_none):
+        assert await pitboss.query_mcu_firmware_version() == {}
+        assert await pitboss.get_mcu_firmware_status() == {}
+        assert await pitboss.get_load_firmware_status() == {}
+        assert (await pitboss.get_device_certificate_hash()) is None
+
+    replies: tuple[object, ...] = ([], {}, {"hash": None}, {"hash": 123}, {"hash": ""})
+    for reply in replies:
+        with mock.patch.object(
+            conn,
+            "send_command",
+            side_effect=lambda m, p, *, timeout=None, r=reply: (
+                {"time": 100.0} if m == "PB.GetTime" else r
+            ),
+        ):
+            assert (await pitboss.get_device_certificate_hash()) is None
+
+
+async def test_device_certificate_rpcs(
+    pitboss: api.PitBoss, conn: FakeTransport, password: str
+):
+    sent: list[tuple[str, dict]] = []
+
+    async def fake_send(method: str, params: dict, *, timeout=None):
+        if method == "PB.GetTime":
+            return {"time": 100.0}
+        sent.append((method, params))
+        if method == "PB.GetDeviceCertificateHash":
+            return {"hash": "deadbeef"}
+        return None
+
+    with mock.patch.object(conn, "send_command", side_effect=fake_send):
+        assert await pitboss.get_device_certificate_hash() == "deadbeef"
+        assert len(sent) == 1
+        _assert_auth_params(sent[0][1], set(), password)
+
+        for bad_data in (123, None):
+            with pytest.raises(TypeError):
+                await pitboss.set_device_certificate(bad_data)  # type: ignore[arg-type]
+        for bad_size in (True, False, 1.5, "512", None):
+            with pytest.raises(TypeError):
+                await pitboss.set_device_certificate("abc", chunk_size=bad_size)  # type: ignore[arg-type]
+        for empty_data in ("", b""):
+            with pytest.raises(ValueError):
+                await pitboss.set_device_certificate(empty_data)
+        for non_pos_size in (0, -1):
+            with pytest.raises(ValueError):
+                await pitboss.set_device_certificate("abc", chunk_size=non_pos_size)
+        assert len(sent) == 1  # No RPC sent on validation failures.
+
+        # Non-exact multiple of chunk_size (str).
+        await pitboss.set_device_certificate("ABCDEFGH", chunk_size=3)
+        # Exact multiple of chunk_size (bytes), ensuring no trailing empty chunk.
+        await pitboss.set_device_certificate(b"123456", chunk_size=3)
+        # Multi-byte UTF-8 encoded before slicing across chunk boundary.
+        utf8_text = "éé"  # 4 bytes in UTF-8: b"\xc3\xa9\xc3\xa9"
+        await pitboss.set_device_certificate(utf8_text, chunk_size=3)
+        # Default chunk_size=512 produces 2 chunks for 600 bytes.
+        await pitboss.set_device_certificate(b"x" * 600)
+
+    cert_calls = [p for m, p in sent[1:] if m == "PB.SetDeviceCertificate"]
+    assert len(cert_calls) == len(sent) - 1 == 9
+    for params in cert_calls:
+        _assert_auth_params(params, {"data", "append"}, password)
+
+    assert [c["append"] for c in cert_calls[:3]] == [False, True, True]
+    assert [b64decode(c["data"]) for c in cert_calls[:3]] == [b"ABC", b"DEF", b"GH"]
+
+    assert [c["append"] for c in cert_calls[3:5]] == [False, True]
+    assert [b64decode(c["data"]) for c in cert_calls[3:5]] == [b"123", b"456"]
+
+    assert [c["append"] for c in cert_calls[5:7]] == [False, True]
+    assert [b64decode(c["data"]) for c in cert_calls[5:7]] == [
+        b"\xc3\xa9\xc3",
+        b"\xa9",
+    ]
+
+    assert [c["append"] for c in cert_calls[7:9]] == [False, True]
+    assert [len(b64decode(c["data"])) for c in cert_calls[7:9]] == [512, 88]

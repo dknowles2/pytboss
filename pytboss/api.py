@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import logging
+from base64 import b64encode
 from collections.abc import Awaitable, Callable, Sequence
 from enum import IntEnum, IntFlag
 from math import floor
@@ -859,12 +860,17 @@ class PitBoss:
         PB1600PS1 with firmware 0.5.7 has 56 methods. This list also shows
         if `PBL.GetLoaderVersion` and the `Wifi.*` calls are available.
 
-        Some grills do not have this method. Firmware version `16.x` (on the
-        PBC2, PBD, PBE, PBL2 and PBT boards) uses the name `RPC.ListEx`, and
-        does not have `RPC.List`. To support all grills, a caller must try
-        the two names.
+        Firmware version `16.x` (on the PBC2, PBD, PBE, PBL2 and PBT boards)
+        uses `RPC.ListEx` instead of `RPC.List`. When `RPC.List` returns
+        `METHOD_NOT_FOUND_CODE` (404), this method automatically falls back
+        to `RPC.ListEx`.
         """
-        result = await self._conn.send_command("RPC.List", {})
+        try:
+            result = await self._conn.send_command("RPC.List", {})
+        except RPCError as ex:
+            if ex.code != METHOD_NOT_FOUND_CODE:
+                raise
+            result = await self._conn.send_command("RPC.ListEx", {})
         return result if isinstance(result, list) else []
 
     async def get_loader_version(self) -> str | None:
@@ -1039,3 +1045,190 @@ class PitBoss:
             )
         )
         return result.get("pState", "")
+
+    async def show_reset_password_code(self, time: int = 15) -> RPCResult:
+        """Displays a temporary password-reset code on the grill screen.
+
+        Does not require the current password.
+
+        :param time: Duration in seconds to show the reset code (default 15).
+        :raise TypeError: If `time` is not an `int` (or is a `bool`).
+        :raise ValueError: If `time` is not positive.
+        """
+        seconds = _require_int(time, "time")
+        if seconds <= 0:
+            raise ValueError(f"time must be positive, got {seconds}")
+        return await self._conn.send_command(
+            "PB.ShowResetPasswordCode", {"time": seconds}
+        )
+
+    async def do_reset_password(self, code: str) -> RPCResult:
+        """Resets the grill password using the code shown on the grill screen.
+
+        Does not require the current password. Clears the stored password on
+        this client if the RPC succeeds without raising.
+
+        :param code: Non-empty reset code displayed on the grill.
+        :raise TypeError: If `code` is not a `str`.
+        :raise ValueError: If `code` is empty or whitespace-only.
+        """
+        if not isinstance(code, str):
+            raise TypeError(f"code must be a str, not {type(code).__name__}")
+        if not code.strip():
+            raise ValueError("code must not be empty")
+        result = await self._conn.send_command("PB.DoResetPassword", {"code": code})
+        self._password = b""
+        return result
+
+    async def query_mcu_firmware_version(self) -> dict:
+        """Queries the controller MCU firmware version (`PB.QueryMCUFirmwareVersion`).
+
+        Authenticates with the grill password when set. Returns an empty dict
+        if the device returns no result payload.
+        """
+        return as_dict(
+            await self._conn.send_command(
+                "PB.QueryMCUFirmwareVersion", await self._authenticate({})
+            )
+        )
+
+    async def load_mcu_firmware(
+        self,
+        base_url: str,
+        ota_file: str,
+        cert_file: str,
+        sign_r: str,
+        sign_s: str,
+    ) -> RPCResult:
+        """Starts an MCU controller firmware download (`PB.LoadMCUFirmware`).
+
+        Authenticates with the grill password when set. **Warning:** Flashing
+        an incompatible MCU firmware image can brick the controller board.
+
+        Note: parameter casing (`baseUrl`, `otaFile`, `certFile`, `sign_r`,
+        `sign_s`) matches the Pit Boss Android app (`v2.11.15`) verbatim; this
+        differs from `PBL.LoadFirmware`, which uses lowercase `baseurl`.
+
+        :param base_url: Base URL hosting the MCU firmware artifacts.
+        :param ota_file: MCU firmware filename relative to `base_url`.
+        :param cert_file: Certificate filename relative to `base_url`.
+        :param sign_r: ECDSA signature `r` component.
+        :param sign_s: ECDSA signature `s` component.
+        """
+        return await self._conn.send_command(
+            "PB.LoadMCUFirmware",
+            await self._authenticate(
+                {
+                    "baseUrl": base_url,
+                    "otaFile": ota_file,
+                    "certFile": cert_file,
+                    "sign_r": sign_r,
+                    "sign_s": sign_s,
+                }
+            ),
+        )
+
+    async def get_mcu_firmware_status(self) -> dict:
+        """Returns the status of an MCU firmware update (`PB.LoadMCUFirmwareStatus`).
+
+        Authenticates with the grill password when set.
+        """
+        return as_dict(
+            await self._conn.send_command(
+                "PB.LoadMCUFirmwareStatus", await self._authenticate({})
+            )
+        )
+
+    async def abort_mcu_update(self) -> RPCResult:
+        """Aborts an in-progress MCU firmware update (`PB.AbortMCUUpdate`).
+
+        Authenticates with the grill password when set.
+        """
+        return await self._conn.send_command(
+            "PB.AbortMCUUpdate", await self._authenticate({})
+        )
+
+    async def copy_file(self, src: str, dst: str) -> RPCResult:
+        """Copies a file on the grill filesystem via the loader (`PBL.CopyFile`).
+
+        Handled by the loader (does not require the grill password).
+
+        :param src: Source path on the grill filesystem.
+        :param dst: Destination path on the grill filesystem.
+        """
+        return await self._conn.send_command("PBL.CopyFile", {"src": src, "dst": dst})
+
+    async def load_firmware(self, base_url: str, filename: str) -> RPCResult:
+        """Starts a loader-managed firmware download (`PBL.LoadFirmware`).
+
+        Handled by the loader (does not require the grill password). **Warning:**
+        Flashing an invalid firmware image can leave the grill unresponsive.
+        Uses lowercase `baseurl` to match the Pit Boss Android app (`v2.11.15`).
+
+        :param base_url: Base URL hosting the firmware file.
+        :param filename: Firmware filename relative to `base_url`.
+        """
+        return await self._conn.send_command(
+            "PBL.LoadFirmware", {"baseurl": base_url, "filename": filename}
+        )
+
+    async def get_load_firmware_status(self) -> dict:
+        """Returns the status of a loader firmware download (`PBL.LoadFirmwareStatus`).
+
+        Handled by the loader (does not require the grill password).
+        """
+        return as_dict(await self._conn.send_command("PBL.LoadFirmwareStatus", {}))
+
+    async def get_device_certificate_hash(self) -> str | None:
+        """Returns the hash of the installed WebSocket TLS certificate, or `None`.
+
+        Authenticates with the grill password when set. Returns `None` if the
+        device reports no hash or an empty string.
+        """
+        result = as_dict(
+            await self._conn.send_command(
+                "PB.GetDeviceCertificateHash", await self._authenticate({})
+            )
+        )
+        cert_hash = result.get("hash")
+        return cert_hash if isinstance(cert_hash, str) and cert_hash else None
+
+    async def set_device_certificate(
+        self, data: str | bytes, *, chunk_size: int = 512
+    ) -> None:
+        """Uploads a WebSocket TLS certificate in base64-encoded chunks.
+
+        Authenticates each chunk with the grill password when set. The first
+        chunk is written with `append=False` and subsequent chunks with
+        `append=True`. **Note:** Uploads are not atomic; a failure after the
+        first chunk leaves the certificate on the device truncated.
+
+        :param data: Non-empty PEM certificate text (UTF-8 encoded) or raw bytes.
+        :param chunk_size: Positive raw byte chunk size per
+            `PB.SetDeviceCertificate` call (default `512`).
+        :raise TypeError: If `data` is not `str | bytes` or `chunk_size` is not
+            an `int` (or is a `bool`).
+        :raise ValueError: If `data` is empty or `chunk_size` is not positive.
+        """
+        size = _require_int(chunk_size, "chunk_size")
+        if size <= 0:
+            raise ValueError(f"chunk_size must be positive, got {size}")
+        if isinstance(data, str):
+            raw = data.encode("utf-8")
+        elif isinstance(data, bytes):
+            raw = data
+        else:
+            raise TypeError(f"data must be str or bytes, not {type(data).__name__}")
+        if not raw:
+            raise ValueError("data must not be empty")
+        for offset in range(0, len(raw), size):
+            chunk = raw[offset : offset + size]
+            await self._conn.send_command(
+                "PB.SetDeviceCertificate",
+                await self._authenticate(
+                    {
+                        "data": b64encode(chunk).decode("ascii"),
+                        "append": offset > 0,
+                    }
+                ),
+            )
