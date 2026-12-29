@@ -1903,3 +1903,256 @@ async def test_device_certificate_rpcs(
 
     assert [c["append"] for c in cert_calls[7:9]] == [False, True]
     assert [len(b64decode(c["data"])) for c in cert_calls[7:9]] == [512, 88]
+
+
+def _pbl_temps_hex(
+    *,
+    p1_target: int = 50,
+    p1_temp: int = 70,
+    is_fahrenheit: bool = True,
+) -> str:
+    """Builds a valid 27-byte FE0C temperatures payload for PBL boards."""
+
+    def _digits(val: int) -> list[int]:
+        return [val // 100, (val // 10) % 10, val % 10]
+
+    raw = [
+        0xFE,
+        0x0C,
+        *_digits(p1_target),  # bytes 2..4: p1Target
+        *_digits(p1_temp),  # bytes 5..7: p1Temp
+        *_digits(960),  # bytes 8..10: p2Temp (unplugged)
+        *_digits(960),  # bytes 11..13: p3Temp
+        *_digits(960),  # bytes 14..16: p4Temp
+        *_digits(220),  # bytes 17..19: smokerActTemp
+        *_digits(225),  # bytes 20..22: grillSetTemp
+        *_digits(220),  # bytes 23..25: grillTemp
+        1 if is_fahrenheit else 0,  # byte 26: isFahrenheit
+    ]
+    return "".join(f"{b:02X}" for b in raw)
+
+
+def _pbl_status_hex(*, module_is_on: bool) -> str:
+    """Builds a valid 44-byte FE0B status payload for PBL boards."""
+    raw = [0] * 44
+    raw[0] = 0xFE
+    raw[1] = 0x0B
+    raw[24] = 1 if module_is_on else 0
+    return "".join(f"{b:02X}" for b in raw)
+
+
+@pytest.mark.asyncio
+async def test_pbl_p1_target_workaround_lifecycle(conn: FakeTransport):
+    """PBL boards suppress stale p1Target until it changes to >= p1Temp."""
+    pb = api.PitBoss(conn, "PB1150PS2", password=conn.password)
+    await pb.start()
+    try:
+        assert pb.spec.control_board.name == "PBL"
+        received: list[dict[str, Any]] = []
+        await pb.subscribe_state(lambda s: received.append(dict(s)))
+
+        # Status-only power-off before any p1Target exists does not add p1Target.
+        await pb._on_state_received(_pbl_status_hex(module_is_on=False), None)
+        assert "p1Target" not in received[-1]
+
+        # Initial stale default 50F is suppressed even when p1Temp < 50F.
+        await pb._on_state_received(
+            _pbl_status_hex(module_is_on=True),
+            _pbl_temps_hex(p1_target=50, p1_temp=40, is_fahrenheit=True),
+        )
+        assert received[-1]["p1Target"] is None
+        assert await pb.get_probe_targets() == {}
+
+        # Changing p1Target while probe 1 is unplugged (960 -> None) suppresses it.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=160, p1_temp=960, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] is None
+
+        # Unchanged p1Target stays suppressed even after probe plugs in below it.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=160, p1_temp=70, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] is None
+
+        # Changing p1Target to == p1Temp boundary is accepted.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=150, p1_temp=150, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] == 150
+        assert await pb.get_probe_targets() == {1: 150}
+
+        # Once accepted, p1Target stays valid even when p1Temp rises above it.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=150, p1_temp=175, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] == 150
+
+        # A p1Target=None (960) frame does not clobber tracked state.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=960, p1_temp=175, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] is None
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=150, p1_temp=175, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] == 150
+
+        # Valid -> invalid transition: changing p1Target to < p1Temp suppresses it.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=140, p1_temp=150, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] is None
+
+        # Unchanged p1Target stays suppressed even if p1Temp later drops below it.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=140, p1_temp=100, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] is None
+
+        # Accept a new valid target, then test valid -> invalid with unplugged probe.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=165, p1_temp=100, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] == 165
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=170, p1_temp=960, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] is None
+
+        # Accept 165 again, then verify status-only power-off clears state & resets.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=165, p1_temp=100, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] == 165
+        with mock.patch.object(
+            conn,
+            "send_command",
+            AsyncMock(return_value={"sc_11": _pbl_status_hex(module_is_on=False)}),
+        ):
+            off_delta = await pb.get_state()
+        assert off_delta["moduleIsOn"] is False
+        assert "p1Target" not in off_delta
+        assert pb._state["p1Target"] is None
+        assert await pb.get_probe_targets() == {}
+
+        # A temps-only frame arriving while powered off does not re-accept stale target.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=165, p1_temp=100, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] is None
+
+        # Combined power-off + stale temps also suppresses p1Target without bouncing.
+        await pb._on_state_received(
+            _pbl_status_hex(module_is_on=True),
+            _pbl_temps_hex(p1_target=165, p1_temp=100, is_fahrenheit=True),
+        )
+        assert received[-1]["p1Target"] == 165
+        await pb._on_state_received(
+            _pbl_status_hex(module_is_on=False),
+            _pbl_temps_hex(p1_target=165, p1_temp=100, is_fahrenheit=True),
+        )
+        assert received[-1]["moduleIsOn"] is False
+        assert received[-1]["p1Target"] is None
+
+        # After power-off reset, 50F is suppressed even when p1Temp < 50F.
+        await pb._on_state_received(
+            _pbl_status_hex(module_is_on=True),
+            _pbl_temps_hex(p1_target=50, p1_temp=40, is_fahrenheit=True),
+        )
+        assert received[-1]["p1Target"] is None
+
+        # Status-only power-off via _on_state_received notifies subscribers with None.
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=165, p1_temp=100, is_fahrenheit=True)
+        )
+        assert received[-1]["p1Target"] == 165
+        await pb._on_state_received(_pbl_status_hex(module_is_on=False), None)
+        assert received[-1]["moduleIsOn"] is False
+        assert received[-1]["p1Target"] is None
+    finally:
+        await pb.stop()
+
+
+@pytest.mark.asyncio
+async def test_pbl_p1_target_workaround_celsius_and_get_state(conn: FakeTransport):
+    """PBL workaround handles Celsius conversion and applies in get_state()."""
+    pb = api.PitBoss(conn, "PB1150PS2", password=conn.password)
+    await pb.start()
+    try:
+        # Initial 10C == floor((50 - 32) / 1.8) is suppressed even when p1Temp < 10C.
+        with mock.patch.object(
+            conn,
+            "send_command",
+            AsyncMock(
+                return_value={
+                    "sc_11": _pbl_status_hex(module_is_on=True),
+                    "sc_12": _pbl_temps_hex(
+                        p1_target=10, p1_temp=5, is_fahrenheit=False
+                    ),
+                }
+            ),
+        ):
+            state = await pb.get_state()
+        assert state["p1Target"] is None
+
+        # Non-5F-aligned Celsius target (63C) stays valid without flickering
+        # when p1Temp rises above 63C, and maps to 150F (requiring ceil, not floor).
+        with mock.patch.object(
+            conn,
+            "send_command",
+            AsyncMock(
+                return_value={
+                    "sc_12": _pbl_temps_hex(
+                        p1_target=63, p1_temp=20, is_fahrenheit=False
+                    ),
+                }
+            ),
+        ):
+            state = await pb.get_state()
+        assert state["p1Target"] == 63
+
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=63, p1_temp=70, is_fahrenheit=False)
+        )
+        assert pb._state["p1Target"] == 63
+
+        # Switching to Fahrenheit with matching 150F keeps target valid even if
+        # p1Temp has exceeded 150F, and reports in Fahrenheit (150).
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=150, p1_temp=160, is_fahrenheit=True)
+        )
+        assert pb._state["p1Target"] == 150
+
+        # Switching back to Celsius with matching 65C reports in Celsius (65).
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=65, p1_temp=80, is_fahrenheit=False)
+        )
+        assert pb._state["p1Target"] == 65
+
+        # Powering off from Celsius resets default unit back to Fahrenheit (50F),
+        # so restarting in Celsius suppresses 10C even when p1Temp < 10C.
+        await pb._on_state_received(_pbl_status_hex(module_is_on=False), None)
+        await pb._on_state_received(
+            _pbl_status_hex(module_is_on=True),
+            _pbl_temps_hex(p1_target=10, p1_temp=5, is_fahrenheit=False),
+        )
+        assert pb._state["p1Target"] is None
+    finally:
+        await pb.stop()
+
+
+@pytest.mark.asyncio
+async def test_pbl_p1_target_workaround_not_applied_to_other_boards(
+    conn: FakeTransport,
+):
+    """Non-PBL boards (including PBL2/PBL3) do not suppress initial p1Target=50."""
+    pb = api.PitBoss(conn, "PB850DX", control_board="PBL2")
+    await pb.start()
+    try:
+        await pb._on_state_received(
+            None, _pbl_temps_hex(p1_target=50, p1_temp=70, is_fahrenheit=True)
+        )
+        assert pb._state["p1Target"] == 50
+    finally:
+        await pb.stop()

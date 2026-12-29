@@ -7,7 +7,7 @@ import logging
 from base64 import b64encode
 from collections.abc import Awaitable, Callable, Sequence
 from enum import IntEnum, IntFlag
-from math import floor
+from math import ceil, floor
 from time import monotonic
 from typing import Any
 
@@ -65,6 +65,18 @@ class NotificationFlag(IntFlag):
 
 
 _ALL_NOTIFICATION_FLAGS = 0xFF
+_PBL_DEFAULT_P1_TARGET_F = 50
+_PBL_UNPLUGGED_TEMP = 960
+
+
+def _pbl_f_to_c(temp_f: int) -> int:
+    """Converts Fahrenheit to Celsius matching the Pit Boss app's PBL helper."""
+    return floor((temp_f - 32) / 1.8)
+
+
+def _pbl_c_to_f(temp_c: int) -> int:
+    """Converts Celsius to Fahrenheit matching the Pit Boss app's PBL helper."""
+    return floor((32 + ceil(temp_c * 1.8) + 4) / 5) * 5
 
 
 def _require_int(value: Any, name: str) -> int:
@@ -160,6 +172,9 @@ class PitBoss:
         self._state_callbacks: list[StateCallback] = []
         self._vdata_callbacks: list[VDataCallback] = []
         self._state = StateDict()
+        self._pbl_last_p1_target: int = _PBL_DEFAULT_P1_TARGET_F
+        self._pbl_last_p1_target_is_f: bool = True
+        self._pbl_p1_target_valid: bool = False
         self._last_uptime: float | None = None
         self._last_uptime_check: float = 0.0
 
@@ -226,19 +241,18 @@ class PitBoss:
             # next update arrives a few seconds after `start()` completes.
             _LOGGER.debug("Ignoring state received before start()")
             return
-        state = StateDict()
-        if status_payload and (
-            new_state := self.spec.control_board.parse_status(status_payload)
-        ):
-            state.update(new_state)
-        if temperatures_payload and (
-            new_state := self.spec.control_board.parse_temperatures(
-                temperatures_payload
-            )
-        ):
-            state.update(new_state)
+        parsed_status = (
+            self.spec.control_board.parse_status(status_payload)
+            if status_payload
+            else None
+        )
+        parsed_temps = (
+            self.spec.control_board.parse_temperatures(temperatures_payload)
+            if temperatures_payload
+            else None
+        )
 
-        if not state:
+        if not parsed_status and not parsed_temps:
             # The payload is unknown or not valid. Ignore it.
             _LOGGER.debug("Could not parse state payload")
             return
@@ -248,9 +262,86 @@ class PitBoss:
             # `_lock` protects the list. The copy is made before the calls
             # start. Thus, if a subscriber registers a new subscriber, the new
             # subscriber gets the next update, not this one.
-            self._state.update(state)
+            self._apply_state_update_locked(parsed_status, parsed_temps)
             callbacks = list(self._state_callbacks)
         await self._dispatch(callbacks, self._state, "state")
+
+    def _apply_state_update_locked(
+        self,
+        parsed_status: StateDict | None,
+        parsed_temps: StateDict | None,
+    ) -> StateDict:
+        """Applies board-specific state workarounds and merges into `self._state`.
+
+        Caller must hold `self._lock`.
+        """
+        is_pbl = getattr(self.spec.control_board, "name", None) == "PBL"
+        state = StateDict()
+        if parsed_status:
+            state.update(parsed_status)
+            if is_pbl and parsed_status.get("moduleIsOn") is False:
+                self._pbl_last_p1_target = _PBL_DEFAULT_P1_TARGET_F
+                self._pbl_last_p1_target_is_f = True
+                self._pbl_p1_target_valid = False
+                if not parsed_temps and "p1Target" in self._state:
+                    self._state["p1Target"] = None
+        if parsed_temps:
+            temps = parsed_temps.copy()
+            if is_pbl:
+                effective_module_on = (
+                    parsed_status.get("moduleIsOn")
+                    if parsed_status and "moduleIsOn" in parsed_status
+                    else self._state.get("moduleIsOn")
+                )
+                if effective_module_on is False:
+                    if "p1Target" in temps:
+                        temps["p1Target"] = None
+                else:
+                    self._apply_pbl_p1_target_workaround_locked(temps)
+            state.update(temps)
+        self._state.update(state)
+        return state
+
+    def _apply_pbl_p1_target_workaround_locked(self, temps: StateDict) -> None:
+        """Suppresses stale `p1Target` values reported by `PBL` control boards.
+
+        Matches `DansonsGrill.decodeGrillTemperatures` in the Pit Boss app:
+        `PBL` boards report a default/stale `p1Target` (initially 50F / 10C)
+        even when no probe 1 target is active. A `p1Target` is accepted only
+        when it changes from the last observed value and is at least `p1Temp`
+        (an unplugged probe has `p1Temp is None`, treated as 960 like the app).
+
+        Two improvements over the vendor app:
+        - Tracks validity (`_pbl_p1_target_valid`) rather than caching a raw
+          `realP1TargetPBL` value, so a mid-cook unit switch reports `p1Target`
+          in the current message's unit instead of the old unit.
+        - Tracks the last observed target in its native unit and converts only
+          across unit switches, preventing non-5F-aligned Celsius targets from
+          re-evaluating on every packet due to C->F->C rounding asymmetry.
+        """
+        p1_target = temps.get("p1Target")
+        if not isinstance(p1_target, int) or isinstance(p1_target, bool):
+            return
+        is_fahrenheit = temps.get("isFahrenheit") is True
+        if is_fahrenheit == self._pbl_last_p1_target_is_f:
+            expected_last = self._pbl_last_p1_target
+        elif is_fahrenheit:
+            expected_last = _pbl_c_to_f(self._pbl_last_p1_target)
+        else:
+            expected_last = _pbl_f_to_c(self._pbl_last_p1_target)
+
+        if p1_target != expected_last:
+            self._pbl_last_p1_target = p1_target
+            self._pbl_last_p1_target_is_f = is_fahrenheit
+            p1_temp = temps.get("p1Temp")
+            effective_p1_temp = _PBL_UNPLUGGED_TEMP if p1_temp is None else p1_temp
+            self._pbl_p1_target_valid = not (p1_target < effective_p1_temp)
+        elif is_fahrenheit != self._pbl_last_p1_target_is_f:
+            self._pbl_last_p1_target = p1_target
+            self._pbl_last_p1_target_is_f = is_fahrenheit
+
+        if not self._pbl_p1_target_valid:
+            temps["p1Target"] = None
 
     async def _on_vdata_received(self, payload: str | dict):
         # The payload can be a string or a dict, because the transports give
@@ -735,15 +826,20 @@ class PitBoss:
         #
         # The firmware sets them again from the next reply. Thus, a request
         # in that time gets empty strings, not an error.
-        status = StateDict()
-        if sc_11 := resp.get("sc_11"):
-            status.update(self.spec.control_board.parse_status(sc_11) or {})
-        if sc_12 := resp.get("sc_12"):
-            status.update(self.spec.control_board.parse_temperatures(sc_12) or {})
-        if status:
-            async with self._lock:
-                self._state.update(status)
-        return status
+        parsed_status = (
+            self.spec.control_board.parse_status(sc_11)
+            if (sc_11 := resp.get("sc_11"))
+            else None
+        )
+        parsed_temps = (
+            self.spec.control_board.parse_temperatures(sc_12)
+            if (sc_12 := resp.get("sc_12"))
+            else None
+        )
+        if not parsed_status and not parsed_temps:
+            return StateDict()
+        async with self._lock:
+            return self._apply_state_update_locked(parsed_status, parsed_temps)
 
     async def get_firmware_version(self) -> dict:
         """Returns the firmware version installed on the grill."""
