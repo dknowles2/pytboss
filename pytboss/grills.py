@@ -6,6 +6,7 @@ import re
 import threading
 from collections.abc import Collection, Container, Iterable
 from dataclasses import dataclass, field
+from enum import IntEnum, IntFlag
 from functools import cache
 from importlib import resources
 from typing import Any, TypedDict, cast
@@ -240,6 +241,438 @@ def _scrub_js(s: str | None) -> str | None:
     return s
 
 
+def _non_empty_str(value: Any) -> str | None:
+    """Returns `value` if it is a non-whitespace string, else `None`."""
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+_DEVICE_STATUS_JS_TMPL = """\
+(function(message, initialStatus) {
+    var makeEnum = function(pairs) {
+        var obj = {};
+        for (var i = 0; i < pairs.length; i++) {
+            var name = pairs[i][0];
+            var val = pairs[i][1];
+            obj[name] = val;
+            obj[val] = name;
+        }
+        return obj;
+    };
+    var IOTDeviceMode = makeEnum([
+        ['OFF', 0],
+        ['STANDBY', 1],
+        ['GRILL_MODE_PELLET', 2],
+        ['GRILL_MODE_CHARCOAL', 3],
+        ['GRILL_MODE_FAN', 4],
+        ['AUTO_IGNITION', 5],
+        ['MANUAL_IGNITION', 6],
+        ['GRIDDLE_MODE', 7]
+    ]);
+    var IOTErrorFlags = makeEnum([
+        ['none', 0],
+        ['fanErr', 1],
+        ['hotErr', 2],
+        ['motorErr', 4],
+        ['noPellets', 8],
+        ['erH', 16],
+        ['erL', 32],
+        ['rtdErr', 64],
+        ['pelletProbeErr', 128]
+    ]);
+    var IOTStatusFlags = makeEnum([
+        ['none', 0],
+        ['fanState', 1],
+        ['hotState', 2],
+        ['motorState', 4],
+        ['lightState', 8],
+        ['primeState', 16],
+        ['smokeState', 32],
+        ['autoIgnitionState', 64],
+        ['pelletShutdownState', 128]
+    ]);
+    var IOTNotificationFlags = makeEnum([
+        ['none', 0],
+        ['grillTemperatureReached', 1],
+        ['probe1TemperatureReached', 2],
+        ['probe2TemperatureReached', 4],
+        ['probe3TemperatureReached', 8],
+        ['probe4TemperatureReached', 16],
+        ['highTemperatureAlert', 32],
+        ['lowTemperatureAlert', 64],
+        ['readyAlert', 128]
+    ]);
+    var IOTSmartCookModeFlags = makeEnum([
+        ['none', 0],
+        ['probe1Smart', 1],
+        ['probe2Smart', 2],
+        ['probe3Smart', 4],
+        ['probe4Smart', 8]
+    ]);
+    var GriddleSetTemp = makeEnum([
+        ['unknown', 0],
+        ['low', 1],
+        ['medium', 2],
+        ['high', 3]
+    ]);
+
+    var fahrenheitToCelsius = function(v) {
+        return v === 960 ? 960 : Math.floor((v - 32) / 1.8);
+    };
+    var celsiusToFahrenheit = function(v) {
+        return v === 960 ? 960 : Math.floor((32 + Math.ceil(v * 1.8) + 4) / 5) * 5;
+    };
+
+    var convertTemperature = function(parts, startIndex) {
+        return (
+            parts[startIndex] * 100 +
+            parts[startIndex + 1] * 10 +
+            parts[startIndex + 2]
+        );
+    };
+    var parseHexMessage = function(_data) {
+        var parsed = [];
+        for (var i = 0; i < _data.length; i += 2) {
+            parsed.push(parseInt(_data.substring(i, i + 2), 16));
+        }
+        return parsed;
+    };
+
+    function GrillMessageParser(msg) {
+        this.message = msg;
+        this._parsed = null;
+        this._currentIndex = 0;
+    }
+    GrillMessageParser.prototype.startsWith = function(prefix) {
+        return this.message.indexOf(prefix) === 0;
+    };
+    GrillMessageParser.prototype.setPosition = function(pos) {
+        this._currentIndex = pos;
+    };
+    GrillMessageParser.prototype.parseHex = function() {
+        this._parsed = [];
+        for (var i = 0; i < this.message.length; i += 2) {
+            this._parsed.push(parseInt(this.message.substring(i, i + 2), 16));
+        }
+        return this._parsed.length;
+    };
+    GrillMessageParser.prototype.getTemperature = function() {
+        if (this._parsed == null || this._currentIndex + 2 >= this._parsed.length) {
+            return null;
+        }
+        var val = (
+            this._parsed[this._currentIndex] * 100 +
+            this._parsed[this._currentIndex + 1] * 10 +
+            this._parsed[this._currentIndex + 2]
+        );
+        this._currentIndex += 3;
+        return val;
+    };
+    GrillMessageParser.prototype.get14BitValue = function() {
+        if (this._parsed == null || this._currentIndex + 1 >= this._parsed.length) {
+            return null;
+        }
+        var val = (
+            (this._parsed[this._currentIndex] << 7) |
+            (this._parsed[this._currentIndex + 1] & 127)
+        );
+        this._currentIndex += 2;
+        return val !== 0 ? val - 8192 : null;
+    };
+    GrillMessageParser.prototype.getByte = function() {
+        if (this._parsed == null || this._currentIndex >= this._parsed.length) {
+            return null;
+        }
+        var val = this._parsed[this._currentIndex];
+        this._currentIndex += 1;
+        return val;
+    };
+    GrillMessageParser.prototype.convertFtoC = function(val, predicate) {
+        if (val == null) {
+            return null;
+        }
+        if (predicate && !predicate(val)) {
+            return val;
+        }
+        return fahrenheitToCelsius(val);
+    };
+    GrillMessageParser.prototype.convertCtoF = function(val, predicate) {
+        if (val == null) {
+            return null;
+        }
+        if (predicate && !predicate(val)) {
+            return val;
+        }
+        return celsiusToFahrenheit(val);
+    };
+
+    var STATUS_FIELDS = [
+        'mode',
+        'errorFlags',
+        'statusFlags',
+        'notificationFlags',
+        'smartCookModeFlags',
+        'grillTemp',
+        'timestamp',
+        'temperatureUnit',
+        'probes',
+        'smokerTemp',
+        'recipe',
+        'fanSpeed',
+        'smokeLevel',
+        'griddleSetTemp',
+        'pelletLevel',
+        'timers',
+        'temperatureAlerts'
+    ];
+
+    function IOTDeviceStatus(init) {
+        this.reset();
+        this.timers = undefined;
+        this.temperatureAlerts = undefined;
+        if (init != null && typeof init === 'object') {
+            for (var i = 0; i < STATUS_FIELDS.length; i++) {
+                var k = STATUS_FIELDS[i];
+                if (Object.prototype.hasOwnProperty.call(init, k)) {
+                    var val = init[k];
+                    if ((k === 'timers' || k === 'temperatureAlerts') && val == null) {
+                        this[k] = undefined;
+                    } else if (val !== undefined) {
+                        this[k] = val;
+                    }
+                }
+            }
+        }
+    }
+    Object.defineProperty(IOTDeviceStatus.prototype, 'Errors', {
+        get: function() { return IOTErrorFlags; }
+    });
+    Object.defineProperty(IOTDeviceStatus.prototype, 'Modes', {
+        get: function() { return IOTDeviceMode; }
+    });
+    Object.defineProperty(IOTDeviceStatus.prototype, 'States', {
+        get: function() { return IOTStatusFlags; }
+    });
+    Object.defineProperty(IOTDeviceStatus.prototype, 'Notifications', {
+        get: function() { return IOTNotificationFlags; }
+    });
+    Object.defineProperty(IOTDeviceStatus.prototype, 'GriddleSetTemps', {
+        get: function() { return GriddleSetTemp; }
+    });
+    IOTDeviceStatus.prototype.reset = function() {
+        this.mode = IOTDeviceMode.OFF;
+        this.errorFlags = IOTErrorFlags.none;
+        this.statusFlags = IOTStatusFlags.none;
+        this.notificationFlags = IOTNotificationFlags.none;
+        this.smartCookModeFlags = IOTSmartCookModeFlags.none;
+        this.grillTemp = { temperature: 0 };
+        this.timestamp = Date.now();
+        this.temperatureUnit = 'F';
+        this.probes = undefined;
+        this.smokerTemp = undefined;
+        this.recipe = undefined;
+        this.fanSpeed = undefined;
+        this.smokeLevel = undefined;
+        this.griddleSetTemp = undefined;
+        this.pelletLevel = undefined;
+    };
+    IOTDeviceStatus.prototype.getProbe = function(probeIndex) {
+        if (this.probes == null) {
+            return undefined;
+        }
+        for (var i = 0; i < this.probes.length; i++) {
+            if (this.probes[i].probeIndex === probeIndex) {
+                return this.probes[i];
+            }
+        }
+        return undefined;
+    };
+    IOTDeviceStatus.prototype.setProbe = function(probe) {
+        if (!this.probes) {
+            this.probes = [];
+        }
+        for (var i = 0; i < this.probes.length; i++) {
+            if (this.probes[i].probeIndex === probe.probeIndex) {
+                this.probes[i] = probe;
+                return;
+            }
+        }
+        this.probes.push(probe);
+    };
+    IOTDeviceStatus.prototype.setWiredProbe = function(probeIndex, temperature, setPoint) {
+        if (temperature !== null) {
+            this.setProbe({
+                probeType: 'wired',
+                probeIndex: probeIndex,
+                temperature: temperature,
+                setPoint: setPoint
+            });
+        } else {
+            this.removeProbe(probeIndex);
+        }
+    };
+    IOTDeviceStatus.prototype.removeProbe = function(probeIndex) {
+        if (!this.probes) {
+            return;
+        }
+        var kept = [];
+        for (var i = 0; i < this.probes.length; i++) {
+            if (this.probes[i].probeIndex !== probeIndex) {
+                kept.push(this.probes[i]);
+            }
+        }
+        this.probes = kept;
+    };
+    IOTDeviceStatus.prototype.getTimer = function(timerId) {
+        if (this.timers == null) {
+            return undefined;
+        }
+        for (var i = 0; i < this.timers.length; i++) {
+            if (this.timers[i].timerId === timerId) {
+                return this.timers[i];
+            }
+        }
+        return undefined;
+    };
+    IOTDeviceStatus.prototype.setTimer = function(timer) {
+        if (!this.timers) {
+            this.timers = [];
+        }
+        for (var i = 0; i < this.timers.length; i++) {
+            if (this.timers[i].timerId === timer.timerId) {
+                this.timers[i] = timer;
+                return;
+            }
+        }
+        this.timers.push(timer);
+    };
+    IOTDeviceStatus.prototype.hasError = function(flag) {
+        return (this.errorFlags & flag) !== 0;
+    };
+    IOTDeviceStatus.prototype.setError = function(flag, enabled) {
+        this.errorFlags = enabled ? (this.errorFlags | flag) : (this.errorFlags & ~flag);
+    };
+    IOTDeviceStatus.prototype.hasState = function(flag) {
+        return (this.statusFlags & flag) !== 0;
+    };
+    IOTDeviceStatus.prototype.setState = function(flag, enabled) {
+        this.statusFlags = enabled ? (this.statusFlags | flag) : (this.statusFlags & ~flag);
+    };
+    IOTDeviceStatus.prototype.hasNotification = function(flag) {
+        return (this.notificationFlags & flag) !== 0;
+    };
+    IOTDeviceStatus.prototype.setNotification = function(flag, enabled) {
+        this.notificationFlags = enabled
+            ? (this.notificationFlags | flag)
+            : (this.notificationFlags & ~flag);
+    };
+    IOTDeviceStatus.prototype.hasSmartCookModeFlag = function(flag) {
+        return (this.smartCookModeFlags & flag) !== 0;
+    };
+    IOTDeviceStatus.prototype.setSmartCookModeFlag = function(flag, enabled) {
+        this.smartCookModeFlags = enabled
+            ? (this.smartCookModeFlags | flag)
+            : (this.smartCookModeFlags & ~flag);
+    };
+    // Intentionally a no-op when clearing an alert on unset `temperatureAlerts`
+    // (avoids creating `{ [key]: null }`).
+    IOTDeviceStatus.prototype.setTempAlert = function(key, val) {
+        if (val == null) {
+            if (this.temperatureAlerts != null) {
+                delete this.temperatureAlerts[key];
+            }
+            return;
+        }
+        if (this.temperatureAlerts == null) {
+            this.temperatureAlerts = {};
+        }
+        this.temperatureAlerts[key] = val;
+    };
+    IOTDeviceStatus.prototype.getTempAlert = function(key) {
+        if (
+            this.temperatureAlerts != null &&
+            Object.prototype.hasOwnProperty.call(this.temperatureAlerts, key) &&
+            this.temperatureAlerts[key] != null
+        ) {
+            return this.temperatureAlerts[key];
+        }
+        return null;
+    };
+    IOTDeviceStatus.prototype.isDeviceOn = function() {
+        return this.mode !== IOTDeviceMode.OFF && this.mode !== IOTDeviceMode.STANDBY;
+    };
+    IOTDeviceStatus.prototype.toJSON = function() {
+        var out = {};
+        for (var k in this) {
+            if (Object.prototype.hasOwnProperty.call(this, k) && this[k] !== undefined) {
+                out[k] = this[k];
+            }
+        }
+        return out;
+    };
+
+    var parser = new GrillMessageParser(message);
+    var status = new IOTDeviceStatus(initialStatus);
+    var updated = (function(parser, status) {
+        %s
+    })(parser, status);
+    return updated ? status.toJSON() : null;
+})(dukpy['message'], dukpy['current_status']);
+"""
+
+
+class IOTDeviceMode(IntEnum):
+    """Operating mode reported in next-generation `IOTDeviceStatus` payloads."""
+
+    OFF = 0
+    STANDBY = 1
+    GRILL_MODE_PELLET = 2
+    GRILL_MODE_CHARCOAL = 3
+    GRILL_MODE_FAN = 4
+    AUTO_IGNITION = 5
+    MANUAL_IGNITION = 6
+    GRIDDLE_MODE = 7
+
+
+class IOTErrorFlags(IntFlag):
+    """Error bitmask flags in next-generation `IOTDeviceStatus` payloads."""
+
+    NONE = 0
+    FAN_ERR = 1
+    HOT_ERR = 2
+    MOTOR_ERR = 4
+    NO_PELLETS = 8
+    ER_H = 16
+    ER_L = 32
+    RTD_ERR = 64
+    PELLET_PROBE_ERR = 128
+
+
+class IOTStatusFlags(IntFlag):
+    """Component state bitmask flags in next-generation `IOTDeviceStatus` payloads."""
+
+    NONE = 0
+    FAN_STATE = 1
+    HOT_STATE = 2
+    MOTOR_STATE = 4
+    LIGHT_STATE = 8
+    PRIME_STATE = 16
+    SMOKE_STATE = 32
+    AUTO_IGNITION_STATE = 64
+    PELLET_SHUTDOWN_STATE = 128
+
+
+class IOTSmartCookModeFlags(IntFlag):
+    """Smart cook mode bitmask flags in next-generation `IOTDeviceStatus` payloads."""
+
+    NONE = 0
+    PROBE_1_SMART = 1
+    PROBE_2_SMART = 2
+    PROBE_3_SMART = 4
+    PROBE_4_SMART = 8
+
+
 class StateDict(TypedDict, total=False):
     """State of the grill."""
 
@@ -468,13 +901,20 @@ class ControlBoard:
     platform_id: int | None = None
     """Numeric platform identifier assigned by the vendor, if present."""
 
+    _device_status_js_func: str | None = None
+    """JavaScript function body for next-gen `IOTDeviceStatus` parsing, if present."""
+
+    device_status_bytecode: str | None = None
+    """Base64-encoded DSVM bytecode (`device_status_bytecode`), if present."""
+
     @classmethod
     def from_dict(cls, ctrl_dict) -> "ControlBoard":
         """Creates a ControlBoard from a JSON dict.
 
         :param ctrl_dict: A `control_board` entry from `grills.json`, with
             `name`, `control_board_commands`, `status_function`,
-            `temperature_function`, and optional `platform_id` keys.
+            `temperature_function`, and optional `platform_id`,
+            `device_status_function`, and `device_status_bytecode` keys.
         """
         return cls(
             name=ctrl_dict["name"],
@@ -485,6 +925,12 @@ class ControlBoard:
             _status_js_func=_scrub_js(ctrl_dict["status_function"]),
             _temperatures_js_func=_scrub_js(ctrl_dict["temperature_function"]),
             platform_id=_optional_int(ctrl_dict.get("platform_id")),
+            _device_status_js_func=_non_empty_str(
+                ctrl_dict.get("device_status_function")
+            ),
+            device_status_bytecode=_non_empty_str(
+                ctrl_dict.get("device_status_bytecode")
+            ),
         )
 
     def _evaljs(self, js_func: str, message: str) -> StateDict | None:
@@ -566,6 +1012,33 @@ class ControlBoard:
             self._evaljs(self._status_js_func, message),
             DROPPED_STATUS_FIELDS.get(self.name, frozenset()),
         )
+
+    @property
+    def has_device_status_parser(self) -> bool:
+        """Returns True if this board defines a `device_status_function`."""
+        return bool(self._device_status_js_func)
+
+    def parse_device_status(
+        self, message: str, current_status: dict[str, Any] | None = None
+    ) -> dict[str, Any] | None:
+        """Parses a message using the board's next-gen `device_status_function`.
+
+        Mirrors `GrillSetting.decodeIOTDeviceStatus` in the Pit Boss app: runs
+        `device_status_function(parser, status)` with a `GrillMessageParser`
+        and an `IOTDeviceStatus` initialized from `current_status`. Returns
+        the updated status dict when the function returns truthy, or `None`
+        when the function returns falsy.
+
+        :param message: Raw hex status/telemetry payload from the grill.
+        :param current_status: Previous `IOTDeviceStatus` dict used to seed
+            the initial status (not mutated in place), or `None` to start from
+            a clean status.
+        :raise NotImplementedError: If this board has no `device_status_function`.
+        """
+        if not self._device_status_js_func:
+            raise NotImplementedError
+        js = _DEVICE_STATUS_JS_TMPL % self._device_status_js_func
+        return _run_js(js, message=message, current_status=current_status)
 
     def parse_temperatures(self, message: str) -> StateDict | None:
         """Parses a temperatures message.

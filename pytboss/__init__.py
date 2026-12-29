@@ -9,6 +9,12 @@ endpoint, and the local TCP socket on port 8081. After you connect, the
 from .api import GriddleSetTemp, NotificationFlag, PitBoss  # noqa: F401
 from .ble import BleConnection  # noqa: F401
 from .ftble import FlameTecBleConnection  # noqa: F401
+from .grills import (  # noqa: F401
+    IOTDeviceMode,
+    IOTErrorFlags,
+    IOTSmartCookModeFlags,
+    IOTStatusFlags,
+)
 from .http import HttpConnection  # noqa: F401
 from .ota import OTA  # noqa: F401
 from .socket import SocketConnection  # noqa: F401
