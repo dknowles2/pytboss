@@ -7,10 +7,11 @@ documentation
 checked them with `RPC.List` and `RPC.Describe` on a PB1600PS1.
 
 **The service is different on some grills.** Firmware version `16.x` (on the
-PBC2, PBD, PBE, PBL2 and PBT boards) has `OTA.Start` and `OTA.BluetoothStart`.
-It does not have `OTA.Update`, `Begin`, `Write`, `End`, `Commit` or `Revert`.
-These are the opposite of the Mongoose RPCs. To find which set a grill has,
-use `PitBoss.list_rpcs()`. Do not guess.
+PBC2, PBD, PBE, PBL2 and PBT boards) has `OTA.Start`, `OTA.BluetoothStart`,
+`OTA.BluetoothFinalize`, and `OTA.LoaderBootstrap`. It does not have
+`OTA.Update`, `Begin`, `Write`, `End`, `Commit` or `Revert`. These are the
+opposite of the Mongoose RPCs. To find which set a grill has, use
+`PitBoss.list_rpcs()`. Do not guess.
 
 This is the most dangerous part of the library. A bad firmware image can make
 a grill stop working fully. Use `commit_timeout` and `commit()` together, so
@@ -136,3 +137,40 @@ class OTA:
         service name, not from a real reply.
         """
         return as_dict(await self._conn.send_command("OTA.Status", {}))
+
+    async def bluetooth_start(self) -> RPCResult:
+        """Starts a Bluetooth LE OTA firmware update session (`OTA.BluetoothStart`).
+
+        Available on ESP-IDF firmware (`16.x`).
+        """
+        return await self._conn.send_command("OTA.BluetoothStart", {})
+
+    async def bluetooth_finalize(self, sign_r: str, sign_s: str) -> RPCResult:
+        """Finalizes a Bluetooth LE OTA update with its ECDSA signature.
+
+        Available on ESP-IDF firmware (`16.x`).
+
+        :param sign_r: ECDSA signature `r` component as a hex string.
+        :param sign_s: ECDSA signature `s` component as a hex string.
+        """
+        return await self._conn.send_command(
+            "OTA.BluetoothFinalize", {"sign_r": sign_r, "sign_s": sign_s}
+        )
+
+    async def loader_bootstrap(
+        self, filename: str, sign_r: str, sign_s: str
+    ) -> RPCResult:
+        """Bootstraps the PitBoss Loader image (`OTA.LoaderBootstrap`).
+
+        Available on ESP-IDF firmware (`16.x`). **Warning:** Flashing an
+        invalid or mismatched loader image can render the WiFi module
+        unresponsive.
+
+        :param filename: Firmware image filename on the device.
+        :param sign_r: ECDSA signature `r` component as a hex string.
+        :param sign_s: ECDSA signature `s` component as a hex string.
+        """
+        return await self._conn.send_command(
+            "OTA.LoaderBootstrap",
+            {"filename": filename, "sign_r": sign_r, "sign_s": sign_s},
+        )

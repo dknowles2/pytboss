@@ -148,3 +148,29 @@ async def test_getters_narrow_a_result_less_reply(mock_conn):
     ota = OTA(mock_conn)
     assert await ota.get_status() == {}
     assert await ota.get_boot_state() == {}
+
+
+async def test_bluetooth_start(mock_conn):
+    mock_conn.send_command.return_value = None
+    ota = OTA(mock_conn)
+    assert (await ota.bluetooth_start()) is None
+    mock_conn.send_command.assert_awaited_once_with("OTA.BluetoothStart", {})
+
+
+async def test_bluetooth_finalize(mock_conn):
+    mock_conn.send_command.return_value = {"ok": True}
+    ota = OTA(mock_conn)
+    assert await ota.bluetooth_finalize("abc", "def") == {"ok": True}
+    mock_conn.send_command.assert_awaited_once_with(
+        "OTA.BluetoothFinalize", {"sign_r": "abc", "sign_s": "def"}
+    )
+
+
+async def test_loader_bootstrap(mock_conn):
+    mock_conn.send_command.return_value = None
+    ota = OTA(mock_conn)
+    assert (await ota.loader_bootstrap("loader.bin", "r1", "s1")) is None
+    mock_conn.send_command.assert_awaited_once_with(
+        "OTA.LoaderBootstrap",
+        {"filename": "loader.bin", "sign_r": "r1", "sign_s": "s1"},
+    )
