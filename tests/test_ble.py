@@ -9,7 +9,7 @@ from bleak_retry_connector import BleakClientWithServiceCache
 from pytest import raises
 
 from pytboss import ble
-from pytboss.exceptions import NotConnectedError, RPCError
+from pytboss.exceptions import NotConnectedError, RPCError, Unauthorized
 
 
 @mock.patch("bleak_retry_connector.establish_connection")
@@ -880,3 +880,218 @@ async def test_disconnect_fails_the_commands_in_flight():
     async with asyncio.timeout(3):
         with raises(NotConnectedError):
             await cmd
+
+
+async def test_write_packet_size_validation_and_chunking():
+    device = mock.create_autospec(bleak.BLEDevice)
+    for bad_type in (True, False, "20", 20.5, None):
+        with raises(TypeError):
+            ble.BleConnection(device, write_packet_size=bad_type)  # type: ignore[arg-type]
+    for bad_val in (-1, 0, 19, 513):
+        with raises(ValueError):
+            ble.BleConnection(device, write_packet_size=bad_val)
+
+    # Boundary values 20 and 512 are accepted.
+    assert ble.BleConnection(device, write_packet_size=20).write_packet_size == 20
+    assert ble.BleConnection(device, write_packet_size=512).write_packet_size == 512
+
+    conn = ble.BleConnection(device, write_packet_size=64)
+    assert conn.write_packet_size == 64
+
+    client = mock.AsyncMock()
+    conn._ble_client = client
+    conn._is_connected = True
+
+    cmd = {"id": 1, "method": "PB.SetVirtualData", "params": {"note": "x" * 150}}
+    await conn._send_prepared_command(cmd)
+
+    encoded = json.dumps(cmd).encode("utf-8")
+    writes = client.write_gatt_char.await_args_list
+    assert writes[0] == mock.call(ble.CHAR_RPC_TX_CTL, len(encoded).to_bytes(4, "big"))
+    data_chunks = [c.args[1] for c in writes[1:]]
+    assert len(data_chunks) > 2
+    assert [len(c) for c in data_chunks[:-1]] == [64] * (len(data_chunks) - 1)
+    assert 0 < len(data_chunks[-1]) <= 64
+    assert b"".join(data_chunks) == encoded
+
+
+@mock.patch("bleak_retry_connector.establish_connection")
+async def test_optimize_packet_size_negotiates_and_resets_on_disconnect_and_drop(
+    mock_establish_connection,
+):
+    device = mock.create_autospec(bleak.BLEDevice)
+    device.name = "PBL-1234"
+    client = mock.AsyncMock()
+    client.mtu_size = 247
+    mock_establish_connection.return_value = client
+
+    conn = ble.BleConnection(device)
+    with raises(NotConnectedError):
+        await conn.optimize_packet_size()
+
+    await conn.connect()
+    assert conn.write_packet_size == 20
+
+    for bad_type in (True, False, "5", None):
+        with raises(TypeError):
+            await conn.optimize_packet_size(timeout=bad_type)  # type: ignore[arg-type]
+    for bad_val in (-1, 0, float("inf"), float("-inf"), float("nan"), 10**400):
+        with raises(ValueError):
+            await conn.optimize_packet_size(timeout=bad_val)
+
+    # Reply immediately when the probe writes to CHAR_RPC_DATA.
+    probe_chunks: list[int] = []
+
+    async def fake_write(char_uuid: str, data: bytearray) -> None:
+        if char_uuid == ble.CHAR_RPC_DATA:
+            probe_chunks.append(len(data))
+            # After the last chunk arrives, resolve the pending RPC.Ping future.
+            if len(data) < 244:
+                for cmd_id, fut in list(conn._rpc_futures.items()):
+                    if not fut.done():
+                        fut.set_result(None)
+
+    client.write_gatt_char.side_effect = fake_write
+
+    size = await conn.optimize_packet_size(timeout=5.0)
+    assert size == 244
+    assert conn.write_packet_size == 244
+    assert probe_chunks[0] == 244
+
+    # Repeat call with same MTU does not re-probe.
+    probe_chunks.clear()
+    assert await conn.optimize_packet_size() == 244
+    assert probe_chunks == []
+
+    # Stale disconnect callback for a different client does NOT reset size.
+    conn._on_disconnected(mock.AsyncMock())
+    assert conn.write_packet_size == 244
+
+    # Unsolicited disconnect for the active client DOES reset size.
+    conn._on_disconnected(client)
+    assert conn.write_packet_size == 20
+
+    # Reconnect and verify explicit disconnect also resets size, and MTU > 515
+    # clamps to MAX_WRITE_PACKET_SIZE (512).
+    await conn.connect()
+    client.mtu_size = 600
+    with mock.patch.object(
+        conn, "_send_probe_command", mock.AsyncMock(return_value=None)
+    ) as mock_probe:
+        assert await conn.optimize_packet_size() == 512
+        assert mock_probe.await_args is not None
+        assert mock_probe.await_args.kwargs["chunk_size"] == 512
+    await conn.disconnect()
+    assert conn.write_packet_size == 20
+
+
+@mock.patch("bleak_retry_connector.establish_connection")
+async def test_optimize_packet_size_mtu_edge_cases_and_failures(
+    mock_establish_connection,
+):
+    device = mock.create_autospec(bleak.BLEDevice)
+    device.name = "PBL-1234"
+    client = mock.AsyncMock()
+    mock_establish_connection.return_value = client
+
+    conn = ble.BleConnection(device)
+    await conn.connect()
+
+    # Non-int, bool, or <= 23 MTU returns current size without probing.
+    with mock.patch.object(conn, "_send_probe_command") as mock_probe:
+        for mtu in (None, True, "247", -1, 0, 20, 23):
+            client.mtu_size = mtu
+            assert await conn.optimize_packet_size() == 20
+        mock_probe.assert_not_awaited()
+
+    client.mtu_size = 185
+    for exc in (TimeoutError(), bleak.exc.BleakError("fail"), RPCError("err")):
+        with mock.patch.object(
+            conn, "_send_probe_command", mock.AsyncMock(side_effect=exc)
+        ):
+            assert await conn.optimize_packet_size() == 20
+        assert conn.write_packet_size == 20
+
+    # Unauthorized is NOT masked as an MTU failure.
+    with (
+        mock.patch.object(
+            conn, "_send_probe_command", mock.AsyncMock(side_effect=Unauthorized("401"))
+        ),
+        raises(Unauthorized),
+    ):
+        await conn.optimize_packet_size()
+    assert conn.write_packet_size == 20
+
+    # Cancellation mid-probe leaves write_packet_size untouched at 20.
+    probe_started = asyncio.Event()
+
+    async def hanging_probe(*args, **kwargs):
+        probe_started.set()
+        await asyncio.sleep(5)
+
+    with mock.patch.object(conn, "_send_probe_command", side_effect=hanging_probe):
+        task = asyncio.create_task(conn.optimize_packet_size())
+        await probe_started.wait()
+        # While probe is in flight, write_packet_size is still 20!
+        assert conn.write_packet_size == 20
+        task.cancel()
+        with raises(asyncio.CancelledError):
+            await task
+    assert conn.write_packet_size == 20
+
+    # Disconnect mid-probe raises NotConnectedError even if probe raises BleakError.
+    async def disconnect_then_bleak_error(*args, **kwargs):
+        conn._on_disconnected(client)
+        raise bleak.exc.BleakError("disconnected")
+
+    with (
+        mock.patch.object(
+            conn, "_send_probe_command", side_effect=disconnect_then_bleak_error
+        ),
+        raises(NotConnectedError),
+    ):
+        await conn.optimize_packet_size()
+    assert conn.write_packet_size == 20
+
+
+@mock.patch("bleak_retry_connector.establish_connection")
+async def test_optimize_packet_size_timeout_covers_hung_write_and_serializes(
+    mock_establish_connection,
+):
+    device = mock.create_autospec(bleak.BLEDevice)
+    device.name = "PBL-1234"
+    client = mock.AsyncMock()
+    client.mtu_size = 247
+    mock_establish_connection.return_value = client
+
+    conn = ble.BleConnection(device, write_packet_size=64)
+    await conn.connect()
+
+    # Hung write_gatt_char times out within probe timeout and preserves 64.
+    async def hang_write(*args, **kwargs):
+        await asyncio.sleep(5)
+
+    client.write_gatt_char.side_effect = hang_write
+    assert await conn.optimize_packet_size(timeout=0.05) == 64
+    assert conn.write_packet_size == 64
+
+    # Concurrent optimize_packet_size calls serialize; only one probe runs.
+    probe_calls = 0
+    release = asyncio.Event()
+
+    async def slow_ok_probe(*args, **kwargs):
+        nonlocal probe_calls
+        probe_calls += 1
+        await release.wait()
+
+    with mock.patch.object(conn, "_send_probe_command", side_effect=slow_ok_probe):
+        t1 = asyncio.create_task(conn.optimize_packet_size())
+        t2 = asyncio.create_task(conn.optimize_packet_size())
+        await asyncio.sleep(0.02)
+        release.set()
+        assert await asyncio.gather(t1, t2) == [244, 244]
+    assert probe_calls == 1
+
+    # Custom configured write_packet_size (64) is restored on disconnect.
+    conn._on_disconnected(client)
+    assert conn.write_packet_size == 64
