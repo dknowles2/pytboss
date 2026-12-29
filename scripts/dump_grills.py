@@ -21,7 +21,7 @@ from typing import Any
 from aiohttp import ClientSession
 from aiohttp.client_exceptions import ClientConnectionError, ClientResponseError
 
-from pytboss.auth import async_login
+from pytboss.auth import async_login, async_login_with_refresh_token
 from pytboss.exceptions import Error, InvalidGrill
 
 logging.basicConfig(level=logging.DEBUG)  # Log all HTTP requests to stderr.
@@ -127,19 +127,29 @@ class GrillApi:
     def __init__(
         self,
         session: ClientSession,
-        username: str,
-        password: str,
+        username: str = "",
+        password: str = "",
         max_relogins: int = MAX_RELOGINS,
+        *,
+        refresh_token: str | None = None,
     ) -> None:
         self._session = session
         self._username = username
         self._password = password
+        self._refresh_token = refresh_token
         self._relogins_left = max_relogins
         self._headers: dict[str, str] = {}
 
     async def _login(self) -> dict[str, str]:
         """Logs in on a separate session, and returns the auth headers."""
         async with ClientSession(headers=_LOGIN_HEADERS) as session:
+            if self._refresh_token is not None:
+                headers, tokens = await async_login_with_refresh_token(
+                    session, self._refresh_token
+                )
+                if tokens.refresh_token is not None:
+                    self._refresh_token = tokens.refresh_token
+                return headers
             return await async_login(session, self._username, self._password)
 
     async def login(self) -> None:
@@ -242,8 +252,14 @@ async def main():
     cfg.read(str(Path.home() / ".pitboss"))
     grills = {}
     skipped = []
+    refresh_token = cfg.get("pitboss", "refresh_token", fallback=None)
     async with ClientSession() as session:
-        api = GrillApi(session, cfg["pitboss"]["username"], cfg["pitboss"]["password"])
+        if refresh_token:
+            api = GrillApi(session, refresh_token=refresh_token)
+        else:
+            api = GrillApi(
+                session, cfg["pitboss"]["username"], cfg["pitboss"]["password"]
+            )
         await api.login()
         for i in range(1, 150):
             try:
