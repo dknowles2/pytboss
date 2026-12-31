@@ -424,3 +424,241 @@ async def test_pbf_pitboss_api_end_to_end():
         ]
     finally:
         await pb.stop()
+
+
+def test_emits_device_status_per_board_matrix():
+    """Each next-gen board reports only the IOTDeviceStatus fields and flags it emits."""
+    from dataclasses import replace
+
+    pbe2 = grills.get_grill("PB1300CST3").control_board
+    pbf = grills.get_grill("PB1300MR").control_board
+    pbh = grills.get_grill("PB1300CS3").control_board
+    pbk = grills.get_grill("PB22KAMZ").control_board
+    legacy = grills.get_grill("PBV4PS2").control_board
+
+    for board in (pbe2, pbf, pbh, pbk):
+        assert board.emits_device_status("mode") is True
+        assert board.emits_device_status(grills.IOTStatusFlags.SMOKE_STATE) is True
+        assert board.emits_device_status(grills.IOTStatusFlags.NONE) is False
+        assert board.emits_device_status(grills.IOTErrorFlags.NONE) is False
+        assert board.emits_device_status(grills.IOTSmartCookModeFlags.NONE) is False
+        assert board.emits_device_status("nonexistentField") is False
+
+    # Per-board status flags.
+    assert pbe2.emits_device_status(grills.IOTStatusFlags.AUTO_IGNITION_STATE) is False
+    assert (
+        pbe2.emits_device_status(grills.IOTStatusFlags.PELLET_SHUTDOWN_STATE) is False
+    )
+    assert pbf.emits_device_status(grills.IOTStatusFlags.AUTO_IGNITION_STATE) is True
+    assert pbf.emits_device_status(grills.IOTStatusFlags.PELLET_SHUTDOWN_STATE) is True
+    assert pbh.emits_device_status(grills.IOTStatusFlags.AUTO_IGNITION_STATE) is False
+    assert (
+        pbh.emits_device_status(grills.IOTStatusFlags.PELLET_SHUTDOWN_STATE) is False
+    )
+    assert pbk.emits_device_status(grills.IOTStatusFlags.AUTO_IGNITION_STATE) is True
+    assert pbk.emits_device_status(grills.IOTStatusFlags.PELLET_SHUTDOWN_STATE) is True
+
+    # Compound flags require all requested bits to be emitted.
+    both = (
+        grills.IOTStatusFlags.SMOKE_STATE | grills.IOTStatusFlags.AUTO_IGNITION_STATE
+    )
+    assert pbf.emits_device_status(both) is True
+    assert pbe2.emits_device_status(both) is False
+
+    # Per-board error flags.
+    assert pbe2.emits_device_status(grills.IOTErrorFlags.RTD_ERR) is False
+    assert pbe2.emits_device_status(grills.IOTErrorFlags.PELLET_PROBE_ERR) is False
+    assert pbf.emits_device_status(grills.IOTErrorFlags.RTD_ERR) is False
+    assert pbf.emits_device_status(grills.IOTErrorFlags.PELLET_PROBE_ERR) is True
+    assert pbh.emits_device_status(grills.IOTErrorFlags.RTD_ERR) is True
+    assert pbh.emits_device_status(grills.IOTErrorFlags.PELLET_PROBE_ERR) is False
+    assert pbk.emits_device_status(grills.IOTErrorFlags.RTD_ERR) is False
+    assert pbk.emits_device_status(grills.IOTErrorFlags.PELLET_PROBE_ERR) is False
+
+    # Smart cook mode flags are only emitted by PBF.
+    for flag in (
+        grills.IOTSmartCookModeFlags.PROBE_1_SMART,
+        grills.IOTSmartCookModeFlags.PROBE_2_SMART,
+        grills.IOTSmartCookModeFlags.PROBE_3_SMART,
+        grills.IOTSmartCookModeFlags.PROBE_4_SMART,
+    ):
+        assert pbf.emits_device_status(flag) is True
+        assert pbe2.emits_device_status(flag) is False
+        assert pbh.emits_device_status(flag) is False
+        assert pbk.emits_device_status(flag) is False
+
+    # Legacy boards always return False.
+    assert legacy.emits_device_status("mode") is False
+    assert legacy.emits_device_status(grills.IOTStatusFlags.SMOKE_STATE) is False
+    assert legacy.emits_device_status(grills.IOTErrorFlags.RTD_ERR) is False
+    assert (
+        legacy.emits_device_status(grills.IOTSmartCookModeFlags.PROBE_1_SMART) is False
+    )
+
+    # A board with both legacy JS and bytecode does not use IOTDeviceStatus.
+    hybrid = replace(pbf, _status_js_func="return {};")
+    assert hybrid.emits_device_status("mode") is False
+
+    # Invalid bytecode returns False instead of raising.
+    broken = replace(pbf, device_status_bytecode="!!!bad!!!")
+    assert broken.emits_device_status("mode") is False
+
+    # JS-only device_status_function fallback (PBK without bytecode).
+    pbk_js = replace(pbk, device_status_bytecode=None)
+    assert pbk_js.emits_device_status("mode") is True
+    assert pbk_js.emits_device_status(grills.IOTStatusFlags.SMOKE_STATE) is True
+    assert pbk_js.emits_device_status(grills.IOTStatusFlags.AUTO_IGNITION_STATE) is True
+    assert pbk_js.emits_device_status(grills.IOTErrorFlags.MOTOR_ERR) is True
+    assert pbk_js.emits_device_status(grills.IOTErrorFlags.RTD_ERR) is False
+    assert (
+        pbk_js.emits_device_status(grills.IOTSmartCookModeFlags.PROBE_1_SMART) is False
+    )
+    assert pbk_js.emits_device_status("smokerTemp") is False
+    assert pbf.emits_device_status(grills.IOTStatusFlags(256)) is False
+
+
+def test_inspect_bytecode_device_status_rejects_invalid_and_noop_flag_args():
+    """Invalid, inactive, null, bool, and unknown flag args do not widen masks."""
+    # status.setState(-1, true)
+    neg_code = bytes(
+        [
+            Opcode.PUSH_I8,
+            0xFF,
+            Opcode.PUSH_TRUE,
+            Opcode.CALL_HOST_U8,
+            0,
+            2,
+            Opcode.RETURN_TRUE,
+        ]
+    )
+    neg_emitted = dsvm.inspect_bytecode_device_status(
+        _b64(_build_dsvm(neg_code, strings=("status.setState",), imports=(0,)))
+    )
+    assert neg_emitted.status_flags == 0
+    assert "statusFlags" not in neg_emitted.fields
+
+    # status.setState(3, true) — non-power-of-two
+    non_pow2_code = bytes(
+        [
+            Opcode.PUSH_I8,
+            3,
+            Opcode.PUSH_TRUE,
+            Opcode.CALL_HOST_U8,
+            0,
+            2,
+            Opcode.RETURN_TRUE,
+        ]
+    )
+    non_pow2 = dsvm.inspect_bytecode_device_status(
+        _b64(_build_dsvm(non_pow2_code, strings=("status.setState",), imports=(0,)))
+    )
+    assert non_pow2.status_flags == 0
+    assert "statusFlags" not in non_pow2.fields
+
+    # status.setState(1 << 32, true) — > 0x80000000
+    huge_code = (
+        bytes([Opcode.PUSH_I64])
+        + struct.pack("<q", 1 << 32)
+        + bytes([Opcode.PUSH_TRUE, Opcode.CALL_HOST_U8, 0, 2, Opcode.RETURN_TRUE])
+    )
+    huge = dsvm.inspect_bytecode_device_status(
+        _b64(_build_dsvm(huge_code, strings=("status.setState",), imports=(0,)))
+    )
+    assert huge.status_flags == 0
+
+    # status.setState(INACTIVE/NULL/TRUE/MISSING, true)
+    for push_op in (
+        Opcode.PUSH_INACTIVE,
+        Opcode.PUSH_NULL,
+        Opcode.PUSH_TRUE,
+        Opcode.PUSH_MISSING,
+    ):
+        code = bytes(
+            [push_op, Opcode.PUSH_TRUE, Opcode.CALL_HOST_U8, 0, 2, Opcode.RETURN_TRUE]
+        )
+        b64 = _b64(_build_dsvm(code, strings=("status.setState",), imports=(0,)))
+        emitted = dsvm.inspect_bytecode_device_status(b64)
+        assert emitted.status_flags == 0
+        assert "statusFlags" not in emitted.fields
+        assert dsvm.inspect_bytecode_emitted_fields(b64) == frozenset()
+
+    # status.setState(1.0, true) — float flag arg
+    f64_code = (
+        bytes([Opcode.PUSH_F64])
+        + struct.pack("<d", 1.0)
+        + bytes([Opcode.PUSH_TRUE, Opcode.CALL_HOST_U8, 0, 2, Opcode.RETURN_TRUE])
+    )
+    f64_emitted = dsvm.inspect_bytecode_device_status(
+        _b64(_build_dsvm(f64_code, strings=("status.setState",), imports=(0,)))
+    )
+    assert f64_emitted.status_flags == 0
+    assert "statusFlags" not in f64_emitted.fields
+
+    # status.setState(1, INACTIVE/NULL) — invalid or inactive enabled arg
+    for enabled_op in (Opcode.PUSH_INACTIVE, Opcode.PUSH_NULL):
+        code = bytes(
+            [
+                Opcode.PUSH_I8,
+                1,
+                enabled_op,
+                Opcode.CALL_HOST_U8,
+                0,
+                2,
+                Opcode.RETURN_TRUE,
+            ]
+        )
+        emitted = dsvm.inspect_bytecode_device_status(
+            _b64(_build_dsvm(code, strings=("status.setState",), imports=(0,)))
+        )
+        assert emitted.status_flags == 0
+        assert "statusFlags" not in emitted.fields
+
+    # status.setWiredProbe(true, 100, 150) — bool must not fabricate pTrueTemp
+    bool_probe_code = bytes(
+        [
+            Opcode.PUSH_TRUE,
+            Opcode.PUSH_I8,
+            100,
+            Opcode.PUSH_I16,
+            150,
+            0,
+            Opcode.CALL_HOST_U8,
+            0,
+            3,
+            Opcode.RETURN_TRUE,
+        ]
+    )
+    assert (
+        dsvm.inspect_bytecode_emitted_fields(
+            _b64(
+                _build_dsvm(
+                    bool_probe_code, strings=("status.setWiredProbe",), imports=(0,)
+                )
+            )
+        )
+        == frozenset()
+    )
+
+    # status.setError("futureErr", true) — unknown flag name is a no-op
+    unk_code = bytes(
+        [
+            Opcode.PUSH_STRING_U8,
+            1,
+            Opcode.PUSH_TRUE,
+            Opcode.CALL_HOST_U8,
+            0,
+            2,
+            Opcode.RETURN_TRUE,
+        ]
+    )
+    unk = dsvm.inspect_bytecode_device_status(
+        _b64(
+            _build_dsvm(
+                unk_code,
+                strings=("status.setError", "futureErr"),
+                imports=(0,),
+            )
+        )
+    )
+    assert unk.error_flags == 0
+    assert "errorFlags" not in unk.fields
