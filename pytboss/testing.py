@@ -104,8 +104,13 @@ def _carries(js: str | None, field: str) -> bool:
     will contain the field. The two answers are different, and both are
     necessary. One gives the layout of the message. The other tells you what
     the result will contain.
+
+    Checks for a property definition (`field:`) rather than any substring match,
+    so post-processing lines like `temps.p2Target = ftoc(temps.p2Target)` on
+    boards that do not read `p2Target` from `parts` (such as PBVA) do not add
+    phantom bytes to the frame.
     """
-    return bool(js) and field in js  # type: ignore[operator]
+    return bool(js and re.search(rf"\b{re.escape(field)}\s*:", js))
 
 
 def _live(js: str | None) -> str:
