@@ -2156,3 +2156,185 @@ async def test_pbl_p1_target_workaround_not_applied_to_other_boards(
         assert pb._state["p1Target"] == 50
     finally:
         await pb.stop()
+
+
+@pytest.mark.asyncio
+async def test_pbk_get_state_subscribe_and_clear_notification(conn: FakeTransport):
+    """`PitBoss` parses `PBK` (`PB22KAMZ`) via `parse_device_status` and binds `clear-notification`."""
+    from pytboss import testing
+
+    pb = api.PitBoss(conn, "PB22KAMZ", password=conn.password)
+    await pb.start()
+    received: list[grills.StateDict] = []
+    await pb.subscribe_state(lambda s: received.append(dict(s)))  # type: ignore[arg-type]
+
+    try:
+        fe0b = testing.status_frame(
+            pb.spec,
+            moduleIsOn=True,
+            isFahrenheit=True,
+            grillTemp=225,
+            smokerActTemp=210,
+            p1Temp=150,
+            p2Temp=165,
+            p1Target=190,
+            p2Target=200,
+            fanState=True,
+        )
+        fe0c = testing.temperatures_frame(
+            pb.spec,
+            isFahrenheit=True,
+            grillTemp=225,
+            grillSetTemp=250,
+            smokerActTemp=210,
+            p1Temp=150,
+            p2Temp=165,
+            p1Target=190,
+            p2Target=200,
+        )
+
+        # `get_state()` merges both frames and returns projected StateDict.
+        with mock.patch.object(
+            conn,
+            "send_command",
+            AsyncMock(return_value={"sc_11": fe0b, "sc_12": fe0c}),
+        ):
+            state = await pb.get_state()
+        assert state["moduleIsOn"] is True
+        assert state["grillTemp"] == 225
+        assert state["grillSetTemp"] == 250
+        assert state["p1Temp"] == 150
+        assert state["p1Target"] == 190
+        assert state["fanState"] is True
+
+        sent_commands: list[str] = []
+
+        async def record_send(method: str, params: dict, *, timeout=None):
+            if method == "PB.GetTime":
+                return {"time": 100}
+            assert method == "PB.SendMCUCommand"
+            sent_commands.append(params["command"])
+            return None
+
+        with mock.patch.object(conn, "send_command", side_effect=record_send):
+            # `clear_notification` uses cached `_device_status` for probe dismiss vs reset.
+            await pb.clear_notification(
+                api.NotificationFlag.PROBE_1_TEMPERATURE_REACHED
+            )
+            await pb.clear_notification(
+                api.NotificationFlag.PROBE_1_TEMPERATURE_REACHED, reset=True
+            )
+            await pb.clear_notification(api.NotificationFlag.HIGH_TEMPERATURE_ALERT)
+            await pb.clear_notification(
+                api.NotificationFlag.LOW_TEMPERATURE_ALERT, reset=True
+            )
+
+            # Unsupported or combined flags return "" from JS -> UnsupportedOperation.
+            for unsupported in (
+                api.NotificationFlag.READY_ALERT,
+                api.NotificationFlag.GRILL_TEMPERATURE_REACHED,
+                api.NotificationFlag.PROBE_1_TEMPERATURE_REACHED
+                | api.NotificationFlag.PROBE_2_TEMPERATURE_REACHED,
+            ):
+                with pytest.raises(UnsupportedOperation):
+                    await pb.clear_notification(unsupported)
+
+            # Other PBK commands work end-to-end.
+            await pb.set_fan_speed(50)
+            await pb.set_low_temp_alert(150)
+            await pb.set_high_temp_alert(350)
+
+        assert sent_commands == [
+            "FE0502010900FF",
+            "FE0502000000FF",
+            "FE220101FF",
+            "FE220000FF",
+            "FE2132FF",
+            "FE22020096FF",
+            "FE2203015eFF",
+        ]
+
+        # Probe 2 dismiss/reset.
+        sent_commands.clear()
+        with mock.patch.object(conn, "send_command", side_effect=record_send):
+            await pb.clear_notification(
+                api.NotificationFlag.PROBE_2_TEMPERATURE_REACHED
+            )
+            await pb.clear_notification(
+                api.NotificationFlag.PROBE_2_TEMPERATURE_REACHED, reset=True
+            )
+        assert sent_commands == ["FE0503020000FF", "FE0503000000FF"]
+
+        # `_on_state_received` incrementally merges and clears unplugged probes
+        # and `960` readings so `pb._state` does not retain stale values.
+        fe0c_unplugged = testing.temperatures_frame(
+            pb.spec,
+            isFahrenheit=True,
+            grillTemp=960,
+            grillSetTemp=250,
+            smokerActTemp=960,
+            p1Temp=960,
+            p2Temp=170,
+            p1Target=0,
+            p2Target=200,
+        )
+        await pb._on_state_received(None, fe0c_unplugged)
+        assert len(received) == 1
+        assert "grillTemp" not in received[0]
+        assert "smokerActTemp" not in received[0]
+        assert received[0]["grillSetTemp"] == 250
+        assert received[0]["moduleIsOn"] is True
+        assert received[0]["p1Temp"] is None
+        assert received[0]["p1Target"] is None
+        assert received[0]["p2Temp"] == 170
+
+        # Malformed payloads do not fire callbacks or clobber `_device_status`.
+        prev_status = pb._device_status
+        await pb._on_state_received("FE0B00", "FE0C00")
+        assert len(received) == 1
+        assert pb._device_status == prev_status
+
+        # Empty `get_state()` returns `{}` without clobbering existing state.
+        with mock.patch.object(
+            conn,
+            "send_command",
+            AsyncMock(return_value={"sc_11": "", "sc_12": ""}),
+        ):
+            assert await pb.get_state() == {}
+        assert pb._device_status == prev_status
+    finally:
+        await pb.stop()
+
+
+@pytest.mark.asyncio
+async def test_pbk_clear_notification_before_status_and_whitespace(
+    conn: FakeTransport,
+):
+    """`clear_notification` works before any status packet and rejects whitespace."""
+    pb = api.PitBoss(conn, "PB22KAMZ", password=conn.password)
+    await pb.start()
+    sent_commands: list[str] = []
+
+    async def record_send(method: str, params: dict, *, timeout=None):
+        if method == "PB.GetTime":
+            return {"time": 100}
+        sent_commands.append(params["command"])
+        return None
+
+    try:
+        with mock.patch.object(conn, "send_command", side_effect=record_send):
+            # Alert dismiss works with no prior status; probe dismiss falls back to 0.
+            await pb.clear_notification(api.NotificationFlag.HIGH_TEMPERATURE_ALERT)
+            await pb.clear_notification(
+                api.NotificationFlag.PROBE_1_TEMPERATURE_REACHED
+            )
+            assert sent_commands == ["FE220101FF", "FE0502000000FF"]
+
+            # Whitespace-only command output raises UnsupportedOperation.
+            pb.spec.control_board.commands["clear-notification"] = grills.Command(
+                "clear-notification", None, 'return "   ";'
+            )
+            with pytest.raises(UnsupportedOperation):
+                await pb.clear_notification(api.NotificationFlag.HIGH_TEMPERATURE_ALERT)
+    finally:
+        await pb.stop()

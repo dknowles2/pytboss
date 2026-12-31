@@ -4,7 +4,7 @@ import json
 import math
 import re
 import threading
-from collections.abc import Collection, Container, Iterable
+from collections.abc import Collection, Container, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum, IntFlag
 from functools import cache
@@ -192,62 +192,7 @@ function command() {
 command.apply(null, dukpy['args']);
 """
 
-_CONTROLLER_JS_TMPL = """\
-function parse(message) {
-    var convertTemperature = function(parts, startIndex) {
-        var temp = (
-            parts[startIndex] * 100 +
-            parts[startIndex + 1] * 10 +
-            parts[startIndex + 2]
-        );
-        return temp === 960 ? null : temp;
-    };
-    var parseHexMessage = function(data) {
-        var parsed = [];
-        for (var i = 0; i < data.length; i+=2) {
-            parsed.push(parseInt(data.substring(i, i+2), 16));
-        }
-        return parsed;
-    };
-    %s
-}
-parse(dukpy['message']);
-"""
-
-_FN_RE = re.compile(r"(.+ ?= ?)(\(.[^\)]+\))( ?=>)?(.+)")
-
-# On the boards that change the unit, the `ftoc` function returns the value
-# with no change if `typeof temp === "undefined" || temp === 960`. The value
-# 960 means that a probe is disconnected. But `convertTemperature` (in the
-# template) already changed 960 to `null`, and the check does not include
-# `null`. Thus, `ftoc(null)` runs `Math.floor((null - 32) / 1.8)`, and
-# JavaScript uses 0 for `null`. A disconnected probe then shows -18 (degrees
-# C), not None. All the `=== 960` checks in the vendor code are this check
-# (no other code compares to 960). Thus, if the check also includes `null`,
-# the result is None, as the vendor intended. This does not change
-# `grills.json`, which is generated (see REVIEW.md).
-_FTOC_SENTINEL_RE = re.compile(r"(\w+)\s*===\s*960\b")
-
-
-def _scrub_js(s: str | None) -> str | None:
-    if s is None:
-        return s
-    s = _FN_RE.sub(r"\1 function \2\4", s)
-    s = _FTOC_SENTINEL_RE.sub(r"\1 === 960 || \1 === null", s)
-    s = s.replace("let ", "var ")
-    s = s.replace("const ", "var ")
-    return s
-
-
-def _non_empty_str(value: Any) -> str | None:
-    """Returns `value` if it is a non-whitespace string, else `None`."""
-    if isinstance(value, str) and value.strip():
-        return value
-    return None
-
-
-_DEVICE_STATUS_JS_TMPL = """\
-(function(message, initialStatus) {
+_IOT_DEVICE_STATUS_JS = """\
     var makeEnum = function(pairs) {
         var obj = {};
         for (var i = 0; i < pairs.length; i++) {
@@ -279,6 +224,8 @@ _DEVICE_STATUS_JS_TMPL = """\
         ['rtdErr', 64],
         ['pelletProbeErr', 128]
     ]);
+    // PBK's vendor JS references `status.Errors.motErr` instead of `motorErr`.
+    IOTErrorFlags.motErr = IOTErrorFlags.motorErr;
     var IOTStatusFlags = makeEnum([
         ['none', 0],
         ['fanState', 1],
@@ -314,96 +261,6 @@ _DEVICE_STATUS_JS_TMPL = """\
         ['medium', 2],
         ['high', 3]
     ]);
-
-    var fahrenheitToCelsius = function(v) {
-        return v === 960 ? 960 : Math.floor((v - 32) / 1.8);
-    };
-    var celsiusToFahrenheit = function(v) {
-        return v === 960 ? 960 : Math.floor((32 + Math.ceil(v * 1.8) + 4) / 5) * 5;
-    };
-
-    var convertTemperature = function(parts, startIndex) {
-        return (
-            parts[startIndex] * 100 +
-            parts[startIndex + 1] * 10 +
-            parts[startIndex + 2]
-        );
-    };
-    var parseHexMessage = function(_data) {
-        var parsed = [];
-        for (var i = 0; i < _data.length; i += 2) {
-            parsed.push(parseInt(_data.substring(i, i + 2), 16));
-        }
-        return parsed;
-    };
-
-    function GrillMessageParser(msg) {
-        this.message = msg;
-        this._parsed = null;
-        this._currentIndex = 0;
-    }
-    GrillMessageParser.prototype.startsWith = function(prefix) {
-        return this.message.indexOf(prefix) === 0;
-    };
-    GrillMessageParser.prototype.setPosition = function(pos) {
-        this._currentIndex = pos;
-    };
-    GrillMessageParser.prototype.parseHex = function() {
-        this._parsed = [];
-        for (var i = 0; i < this.message.length; i += 2) {
-            this._parsed.push(parseInt(this.message.substring(i, i + 2), 16));
-        }
-        return this._parsed.length;
-    };
-    GrillMessageParser.prototype.getTemperature = function() {
-        if (this._parsed == null || this._currentIndex + 2 >= this._parsed.length) {
-            return null;
-        }
-        var val = (
-            this._parsed[this._currentIndex] * 100 +
-            this._parsed[this._currentIndex + 1] * 10 +
-            this._parsed[this._currentIndex + 2]
-        );
-        this._currentIndex += 3;
-        return val;
-    };
-    GrillMessageParser.prototype.get14BitValue = function() {
-        if (this._parsed == null || this._currentIndex + 1 >= this._parsed.length) {
-            return null;
-        }
-        var val = (
-            (this._parsed[this._currentIndex] << 7) |
-            (this._parsed[this._currentIndex + 1] & 127)
-        );
-        this._currentIndex += 2;
-        return val !== 0 ? val - 8192 : null;
-    };
-    GrillMessageParser.prototype.getByte = function() {
-        if (this._parsed == null || this._currentIndex >= this._parsed.length) {
-            return null;
-        }
-        var val = this._parsed[this._currentIndex];
-        this._currentIndex += 1;
-        return val;
-    };
-    GrillMessageParser.prototype.convertFtoC = function(val, predicate) {
-        if (val == null) {
-            return null;
-        }
-        if (predicate && !predicate(val)) {
-            return val;
-        }
-        return fahrenheitToCelsius(val);
-    };
-    GrillMessageParser.prototype.convertCtoF = function(val, predicate) {
-        if (val == null) {
-            return null;
-        }
-        if (predicate && !predicate(val)) {
-            return val;
-        }
-        return celsiusToFahrenheit(val);
-    };
 
     var STATUS_FIELDS = [
         'mode',
@@ -499,7 +356,7 @@ _DEVICE_STATUS_JS_TMPL = """\
         this.probes.push(probe);
     };
     IOTDeviceStatus.prototype.setWiredProbe = function(probeIndex, temperature, setPoint) {
-        if (temperature !== null) {
+        if (temperature != null) {
             this.setProbe({
                 probeType: 'wired',
                 probeIndex: probeIndex,
@@ -609,6 +466,214 @@ _DEVICE_STATUS_JS_TMPL = """\
         }
         return out;
     };
+"""
+
+_CONTEXT_COMMAND_JS_TMPL = (
+    """\
+(function(args, initialStatus, siblingCommands) {
+"""
+    + _IOT_DEVICE_STATUS_JS
+    + """\
+    var formatHex = function(n) {
+        var t = '0' + parseInt(n).toString(16);
+        return t.substring(t.length - 2);
+    };
+    var formatDecimal = function(n) {
+        var t = '000' + parseInt(n).toString(10);
+        return t.substring(t.length - 3);
+    };
+    var depth = 0;
+    var ctx = {
+        status: new IOTDeviceStatus(initialStatus),
+        getCommandText: function(slug) {
+            if (depth >= 8) {
+                throw new Error('Command recursion limit exceeded');
+            }
+            var spec =
+                siblingCommands &&
+                Object.prototype.hasOwnProperty.call(siblingCommands, slug)
+                    ? siblingCommands[slug]
+                    : null;
+            if (!spec) {
+                throw new Error('Unknown command: ' + slug);
+            }
+            if (spec.hex) {
+                return spec.hex;
+            }
+            if (!spec.js) {
+                throw new Error('Command has no implementation: ' + slug);
+            }
+            var subArgs = Array.prototype.slice.call(arguments, 1);
+            var runner = new Function(
+                'formatHex',
+                'formatDecimal',
+                'return function() {\\n' + spec.js + '\\n};'
+            )(formatHex, formatDecimal);
+            depth += 1;
+            try {
+                return runner.apply(ctx, subArgs);
+            } finally {
+                depth -= 1;
+            }
+        }
+    };
+    function command() {
+        %s
+    }
+    return command.apply(ctx, args);
+})(dukpy['args'], dukpy['status'], dukpy['commands']);
+"""
+)
+
+_CONTROLLER_JS_TMPL = """\
+function parse(message) {
+    var convertTemperature = function(parts, startIndex) {
+        var temp = (
+            parts[startIndex] * 100 +
+            parts[startIndex + 1] * 10 +
+            parts[startIndex + 2]
+        );
+        return temp === 960 ? null : temp;
+    };
+    var parseHexMessage = function(data) {
+        var parsed = [];
+        for (var i = 0; i < data.length; i+=2) {
+            parsed.push(parseInt(data.substring(i, i+2), 16));
+        }
+        return parsed;
+    };
+    %s
+}
+parse(dukpy['message']);
+"""
+
+_FN_RE = re.compile(r"(.+ ?= ?)(\(.[^\)]+\))( ?=>)?(.+)")
+
+# On the boards that change the unit, the `ftoc` function returns the value
+# with no change if `typeof temp === "undefined" || temp === 960`. The value
+# 960 means that a probe is disconnected. But `convertTemperature` (in the
+# template) already changed 960 to `null`, and the check does not include
+# `null`. Thus, `ftoc(null)` runs `Math.floor((null - 32) / 1.8)`, and
+# JavaScript uses 0 for `null`. A disconnected probe then shows -18 (degrees
+# C), not None. All the `=== 960` checks in the vendor code are this check
+# (no other code compares to 960). Thus, if the check also includes `null`,
+# the result is None, as the vendor intended. This does not change
+# `grills.json`, which is generated (see REVIEW.md).
+_FTOC_SENTINEL_RE = re.compile(r"(\w+)\s*===\s*960\b")
+
+
+def _scrub_js(s: str | None) -> str | None:
+    if s is None:
+        return s
+    s = _FN_RE.sub(r"\1 function \2\4", s)
+    s = _FTOC_SENTINEL_RE.sub(r"\1 === 960 || \1 === null", s)
+    s = s.replace("let ", "var ")
+    s = s.replace("const ", "var ")
+    return s
+
+
+def _non_empty_str(value: Any) -> str | None:
+    """Returns `value` if it is a non-whitespace string, else `None`."""
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+_DEVICE_STATUS_JS_TMPL = (
+    """\
+(function(message, initialStatus) {
+"""
+    + _IOT_DEVICE_STATUS_JS
+    + """\
+    var fahrenheitToCelsius = function(v) {
+        return v === 960 ? 960 : Math.floor((v - 32) / 1.8);
+    };
+    var celsiusToFahrenheit = function(v) {
+        return v === 960 ? 960 : Math.floor((32 + Math.ceil(v * 1.8) + 4) / 5) * 5;
+    };
+
+    var convertTemperature = function(parts, startIndex) {
+        return (
+            parts[startIndex] * 100 +
+            parts[startIndex + 1] * 10 +
+            parts[startIndex + 2]
+        );
+    };
+    var parseHexMessage = function(_data) {
+        var parsed = [];
+        for (var i = 0; i < _data.length; i += 2) {
+            parsed.push(parseInt(_data.substring(i, i + 2), 16));
+        }
+        return parsed;
+    };
+
+    function GrillMessageParser(msg) {
+        this.message = msg;
+        this._parsed = null;
+        this._currentIndex = 0;
+    }
+    GrillMessageParser.prototype.startsWith = function(prefix) {
+        return this.message.indexOf(prefix) === 0;
+    };
+    GrillMessageParser.prototype.setPosition = function(pos) {
+        this._currentIndex = pos;
+    };
+    GrillMessageParser.prototype.parseHex = function() {
+        this._parsed = [];
+        for (var i = 0; i < this.message.length; i += 2) {
+            this._parsed.push(parseInt(this.message.substring(i, i + 2), 16));
+        }
+        return this._parsed.length;
+    };
+    GrillMessageParser.prototype.getTemperature = function() {
+        if (this._parsed == null || this._currentIndex + 2 >= this._parsed.length) {
+            return null;
+        }
+        var val = (
+            this._parsed[this._currentIndex] * 100 +
+            this._parsed[this._currentIndex + 1] * 10 +
+            this._parsed[this._currentIndex + 2]
+        );
+        this._currentIndex += 3;
+        return val;
+    };
+    GrillMessageParser.prototype.get14BitValue = function() {
+        if (this._parsed == null || this._currentIndex + 1 >= this._parsed.length) {
+            return null;
+        }
+        var val = (
+            (this._parsed[this._currentIndex] << 7) |
+            (this._parsed[this._currentIndex + 1] & 127)
+        );
+        this._currentIndex += 2;
+        return val !== 0 ? val - 8192 : null;
+    };
+    GrillMessageParser.prototype.getByte = function() {
+        if (this._parsed == null || this._currentIndex >= this._parsed.length) {
+            return null;
+        }
+        var val = this._parsed[this._currentIndex];
+        this._currentIndex += 1;
+        return val;
+    };
+    GrillMessageParser.prototype.convertFtoC = function(val, predicate) {
+        if (val == null) {
+            return null;
+        }
+        if (predicate && !predicate(val)) {
+            return val;
+        }
+        return fahrenheitToCelsius(val);
+    };
+    GrillMessageParser.prototype.convertCtoF = function(val, predicate) {
+        if (val == null) {
+            return null;
+        }
+        if (predicate && !predicate(val)) {
+            return val;
+        }
+        return celsiusToFahrenheit(val);
+    };
 
     var parser = new GrillMessageParser(message);
     var status = new IOTDeviceStatus(initialStatus);
@@ -618,6 +683,7 @@ _DEVICE_STATUS_JS_TMPL = """\
     return updated ? status.toJSON() : null;
 })(dukpy['message'], dukpy['current_status']);
 """
+)
 
 
 class IOTDeviceMode(IntEnum):
@@ -788,6 +854,77 @@ def _convert_missed_fields(
     return state
 
 
+def iot_status_to_state_dict(iot_status: Mapping[str, Any]) -> StateDict:
+    """Projects a next-generation `IOTDeviceStatus` dict into a `StateDict`."""
+    state = StateDict()
+
+    mode = iot_status.get("mode")
+    if isinstance(mode, int) and not isinstance(mode, bool):
+        state["moduleIsOn"] = mode not in (IOTDeviceMode.OFF, IOTDeviceMode.STANDBY)
+
+    unit = iot_status.get("temperatureUnit")
+    if unit in ("F", "C"):
+        state["isFahrenheit"] = unit == "F"
+
+    grill_temp = iot_status.get("grillTemp")
+    if isinstance(grill_temp, Mapping):
+        temp = grill_temp.get("temperature")
+        if isinstance(temp, int) and not isinstance(temp, bool):
+            state["grillTemp"] = temp
+        set_point = grill_temp.get("setPoint")
+        if isinstance(set_point, int) and not isinstance(set_point, bool):
+            state["grillSetTemp"] = set_point
+
+    # PBK's vendor JS writes `status.smokeTemp` instead of `status.smokerTemp`.
+    smoker_temp = iot_status.get("smokerTemp")
+    if not isinstance(smoker_temp, Mapping):
+        smoker_temp = iot_status.get("smokeTemp")
+    if isinstance(smoker_temp, Mapping):
+        temp = smoker_temp.get("temperature")
+        if isinstance(temp, int) and not isinstance(temp, bool):
+            state["smokerActTemp"] = temp
+
+    if "probes" in iot_status:
+        state["p1Temp"] = None
+        state["p2Temp"] = None
+        state["p1Target"] = None
+        state["p2Target"] = None
+        probes = iot_status.get("probes")
+        if isinstance(probes, list):
+            for probe in probes:
+                if not isinstance(probe, Mapping):
+                    continue
+                idx = probe.get("probeIndex")
+                if idx not in (1, 2, 3, 4) or isinstance(idx, bool):
+                    continue
+                temp = probe.get("temperature")
+                if isinstance(temp, int) and not isinstance(temp, bool):
+                    state[f"p{idx}Temp"] = temp  # type: ignore[literal-required]
+                if idx in (1, 2):
+                    set_point = probe.get("setPoint")
+                    if isinstance(set_point, int) and not isinstance(set_point, bool):
+                        state[f"p{idx}Target"] = set_point  # type: ignore[literal-required]
+
+    error_flags = iot_status.get("errorFlags")
+    if isinstance(error_flags, int) and not isinstance(error_flags, bool):
+        state["fanErr"] = bool(error_flags & IOTErrorFlags.FAN_ERR)
+        state["hotErr"] = bool(error_flags & IOTErrorFlags.HOT_ERR)
+        state["motorErr"] = bool(error_flags & IOTErrorFlags.MOTOR_ERR)
+        state["noPellets"] = bool(error_flags & IOTErrorFlags.NO_PELLETS)
+        state["highTempErr"] = bool(error_flags & IOTErrorFlags.ER_H)
+        state["erL"] = bool(error_flags & IOTErrorFlags.ER_L)
+
+    status_flags = iot_status.get("statusFlags")
+    if isinstance(status_flags, int) and not isinstance(status_flags, bool):
+        state["fanState"] = bool(status_flags & IOTStatusFlags.FAN_STATE)
+        state["hotState"] = bool(status_flags & IOTStatusFlags.HOT_STATE)
+        state["motorState"] = bool(status_flags & IOTStatusFlags.MOTOR_STATE)
+        state["lightState"] = bool(status_flags & IOTStatusFlags.LIGHT_STATE)
+        state["primeState"] = bool(status_flags & IOTStatusFlags.PRIME_STATE)
+
+    return state
+
+
 @dataclass
 class Command:
     """A control board command."""
@@ -817,9 +954,17 @@ class Command:
             _js_func=js_func,
         )
 
-    def __call__(self, *args) -> str:
+    def __call__(
+        self,
+        *args: Any,
+        status: dict[str, Any] | None = None,
+        commands: Mapping[str, "Command"] | None = None,
+    ) -> str:
         """Returns a hexadecimal command string.
 
+        :param status: Optional `IOTDeviceStatus` dict bound to `this.status`.
+        :param commands: Optional sibling command map for `this.getCommandText`.
+            Defaults to the commands of the owning `ControlBoard`.
         :raise NotImplementedError: If this command has no fixed hexadecimal
             value and no JavaScript function to make one.
         """
@@ -829,7 +974,26 @@ class Command:
         if self._js_func is None:
             raise NotImplementedError
 
-        return _run_js(_COMMAND_JS_TMPL % self._js_func, args=args)
+        if "this" not in self._js_func:
+            return _run_js(_COMMAND_JS_TMPL % self._js_func, args=args)
+
+        sibling_map: Mapping[str, Command] | None = (
+            commands if commands is not None else getattr(self, "_siblings", None)
+        )
+        serialized_siblings = (
+            {
+                slug: {"hex": cmd._hex, "js": cmd._js_func}
+                for slug, cmd in sibling_map.items()
+            }
+            if sibling_map
+            else {}
+        )
+        return _run_js(
+            _CONTEXT_COMMAND_JS_TMPL % self._js_func,
+            args=args,
+            status=status,
+            commands=serialized_siblings,
+        )
 
 
 def _live_code(js: str | None) -> str:
@@ -914,12 +1078,17 @@ class ControlBoard:
             `temperature_function`, and optional `platform_id`,
             `device_status_function`, and `device_status_bytecode` keys.
         """
+        commands = {
+            _COMMAND_SLUG_OVERRIDES.get(c["slug"], c["slug"]): Command.from_dict(c)
+            for c in ctrl_dict["control_board_commands"]
+        }
+        for cmd in commands.values():
+            # Attached outside dataclass fields so `dataclasses.asdict()` does
+            # not recurse through `ControlBoard.commands`.
+            object.__setattr__(cmd, "_siblings", commands)
         return cls(
             name=ctrl_dict["name"],
-            commands={
-                _COMMAND_SLUG_OVERRIDES.get(c["slug"], c["slug"]): Command.from_dict(c)
-                for c in ctrl_dict["control_board_commands"]
-            },
+            commands=commands,
             _status_js_func=_scrub_js(ctrl_dict["status_function"]),
             _temperatures_js_func=_scrub_js(ctrl_dict["temperature_function"]),
             platform_id=_optional_int(ctrl_dict.get("platform_id")),
@@ -941,8 +1110,9 @@ class ControlBoard:
 
         Most boards change the unit internally, and send values in the unit of
         the grill. Some boards always send Fahrenheit, and their JavaScript
-        changes the unit with an `ftoc()` function. Callers must know which type
-        of board it is, to know the unit of a value or the unit to send.
+        changes the unit with an `ftoc()` function (or `convertFtoC()` on
+        next-generation boards). Callers must know which type of board it is,
+        to know the unit of a value or the unit to send.
 
         The code reads the JavaScript. It does not use a list of board names.
         An update of the model data can add a board that changes the unit, and
@@ -950,7 +1120,9 @@ class ControlBoard:
         all of the PBL3 conversion code, but it is commented out. That is the
         only difference between the two boards.
         """
-        return "ftoc" in _live_code(self._temperatures_js_func)
+        return "ftoc" in _live_code(
+            self._temperatures_js_func
+        ) or "convertFtoC" in _live_code(self._device_status_js_func)
 
     @property
     def converts_status_to_celsius(self) -> bool:
@@ -960,7 +1132,55 @@ class ControlBoard:
         PBL3 changes the unit in its temperatures reply, but not in its status
         reply.
         """
-        return "ftoc" in _live_code(self._status_js_func)
+        return "ftoc" in _live_code(
+            self._status_js_func
+        ) or "convertFtoC" in _live_code(self._device_status_js_func)
+
+    def _emits_from_device_status(self, field: str) -> bool:
+        """Returns True if `_device_status_js_func` can produce `field`."""
+        live = _live_code(self._device_status_js_func)
+        if not live:
+            return False
+        if field in ("fanState", "hotState", "motorState", "lightState", "primeState"):
+            return bool(re.search(rf"\bsetState\(\s*status\.States\.{field}\b", live))
+        if field in ("fanErr", "hotErr", "noPellets", "erL"):
+            return bool(re.search(rf"\bsetError\(\s*status\.Errors\.{field}\b", live))
+        if field == "highTempErr":
+            return bool(re.search(r"\bsetError\(\s*status\.Errors\.erH\b", live))
+        if field == "motorErr":
+            return bool(
+                re.search(r"\bsetError\(\s*status\.Errors\.(?:motorErr|motErr)\b", live)
+            )
+        if field == "moduleIsOn":
+            return bool(re.search(r"\bstatus\.mode\s*=(?!=)", live))
+        if field == "isFahrenheit":
+            return bool(re.search(r"\bstatus\.temperatureUnit\s*=(?!=)", live))
+        if field == "grillTemp":
+            return bool(
+                re.search(
+                    r"\bstatus\.grillTemp(?:\.temperature\s*=(?!=)|\s*=(?!=)\s*\{)",
+                    live,
+                )
+            )
+        if field == "grillSetTemp":
+            return bool(
+                re.search(r"\bgrillTemp\.setPoint\s*=(?!=)|\bsetPoint\s*:", live)
+            )
+        if field == "smokerActTemp":
+            return bool(re.search(r"\bstatus\.smoke(?:r)?Temp\s*=(?!=)", live))
+        if m := re.fullmatch(r"p([1-4])Temp", field):
+            idx = m.group(1)
+            return bool(
+                re.search(rf"\bsetWiredProbe\(\s*{idx}\b", live)
+                and re.search(rf"\bp{idx}Temp\s*=(?!=)(?!\s*parser\.convert)", live)
+            )
+        if m := re.fullmatch(r"p([1-2])Target", field):
+            idx = m.group(1)
+            return bool(
+                re.search(rf"\bsetWiredProbe\(\s*{idx}\b", live)
+                and re.search(rf"\bp{idx}Target\s*=(?!=)(?!\s*parser\.convert)", live)
+            )
+        return False
 
     def emits(self, field: str) -> bool:
         """Returns True if the code of this board can send `field`.
@@ -971,11 +1191,11 @@ class ControlBoard:
         field must know which fields this board can send. If not, the entity
         always shows "unknown".
 
-        Returns True if code that is not commented out in one of the two
-        parsing functions sets the key in the object that it returns, and the
-        code does not remove the field after parsing (`DROPPED_*_FIELDS`). The
-        code reads the JavaScript. It does not use a list of board names (as
-        in `converts_temperatures_to_celsius`). An update of the model data can
+        Returns True if code that is not commented out in one of the parsing
+        functions sets the key in the object that it returns, and the code does
+        not remove the field after parsing (`DROPPED_*_FIELDS`). The code reads
+        the JavaScript. It does not use a list of board names (as in
+        `converts_temperatures_to_celsius`). An update of the model data can
         add or remove a field, and only code that is not commented out has an
         effect. The type of assignment is also important. LFS comments out
         `p1Target` in its status object, but keeps the line
@@ -991,9 +1211,11 @@ class ControlBoard:
             self.name, frozenset()
         ) and key.search(_live_code(self._status_js_func)):
             return True
-        return field not in DROPPED_TEMPERATURE_FIELDS.get(
+        if field not in DROPPED_TEMPERATURE_FIELDS.get(
             self.name, frozenset()
-        ) and bool(key.search(_live_code(self._temperatures_js_func)))
+        ) and key.search(_live_code(self._temperatures_js_func)):
+            return True
+        return self._emits_from_device_status(field)
 
     def parse_status(self, message: str) -> StateDict | None:
         """Parses a status message.
@@ -1216,8 +1438,9 @@ def get_grills(control_board: str | None = None) -> Iterable[Grill]:
     """Returns the grill specifications.
 
     The result does not include disabled grills (`enabled: false`), grills with
-    no function to parse the status, or grills with a name in
-    `UNSUPPORTED_MODELS`. There is no error for them.
+    no function to parse the status (`status_function` or
+    `device_status_function`), or grills with a name in `UNSUPPORTED_MODELS`.
+    There is no error for them.
 
     Some models are sold with two control board generations. These models
     have one entry for each board. Without `control_board`, the result has
@@ -1231,7 +1454,10 @@ def get_grills(control_board: str | None = None) -> Iterable[Grill]:
     for grill in _get_grills().values():
         if grill.get("enabled") is False:
             continue
-        if not grill["control_board"].get("status_function"):
+        board = grill["control_board"]
+        if not board.get("status_function") and not _non_empty_str(
+            board.get("device_status_function")
+        ):
             continue
         if grill["name"] in UNSUPPORTED_MODELS:
             continue
@@ -1239,7 +1465,7 @@ def get_grills(control_board: str | None = None) -> Iterable[Grill]:
             if grill["name"] in seen:
                 continue
             seen.add(grill["name"])
-        elif grill["control_board"]["name"] != control_board:
+        elif board["name"] != control_board:
             continue
         yield Grill.from_dict(grill)
 
