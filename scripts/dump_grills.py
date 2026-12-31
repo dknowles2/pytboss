@@ -109,12 +109,14 @@ def _trim_board(board: dict[str, Any]) -> dict[str, Any]:
 # log in again for each grill ID.
 MAX_RELOGINS = 3
 
-# Always scan at least through ID 149 (matching historical behavior), then keep
-# scanning until this many 404 misses occur since the last found grill (ignoring
-# isolated 5xx errors) or MAX_GRILL_ID is reached.
+# Always scan at least through ID 149 (matching historical behavior) and
+# through the highest ID returned by GET /grills, then probe past that until
+# this many consecutive missing IDs (404 or 5xx) occur or MAX_GRILL_ID is
+# reached. The Dansons API returns HTTP 500 (not 404) for nonexistent IDs, so
+# a trailing 5xx run is verified against a known-good grill ID before stopping.
 MIN_SCAN_ID = 150
 MAX_GRILL_ID = 1000
-MAX_CONSECUTIVE_MISSES = 50
+MAX_CONSECUTIVE_MISSES = 20
 MAX_CONSECUTIVE_SERVER_ERRORS = 5
 
 # The script sends this only with the login request, not with the other
@@ -191,23 +193,76 @@ class GrillApi:
         self._headers = await self._login()
         return True
 
+    async def get_catalog_max_id(self, attempts: int = 3) -> int:
+        """Returns the highest grill ID in the vendor's grill catalog.
+
+        Calls `GET /grills` to find the current catalog upper bound and to
+        confirm that the API is up before scanning individual grill IDs. The
+        catalog omits some grills (such as other brands or disabled rows), so
+        the caller still scans individual IDs and probes past this value.
+        """
+        _LOGGER.info("Fetching grill catalog to determine scan floor")
+        for attempt in range(1, attempts + 1):
+            try:
+                resp = await self._session.get(
+                    f"{API_URL}/grills", headers=self._headers
+                )
+                resp.raise_for_status()
+                resp_json = await resp.json()
+            except ClientResponseError as ex:
+                if ex.status == 401:
+                    if attempt == attempts or not await self._relogin():
+                        raise
+                elif ex.status < 500 or attempt == attempts:
+                    raise
+                else:
+                    _LOGGER.warning("Server error %s fetching grill catalog", ex.status)
+            except (ClientConnectionError, TimeoutError) as ex:
+                if attempt == attempts:
+                    raise
+                _LOGGER.warning("Connection dropped fetching grill catalog: %s", ex)
+            else:
+                if resp_json.get("status") != "success":
+                    raise Error(resp_json.get("message") or "Catalog request failed")
+                grills = (resp_json.get("data") or {}).get("grills") or []
+                if not grills:
+                    raise Error("Grill catalog returned no grills")
+                max_id = max(int(grill["id"]) for grill in grills)
+                _LOGGER.info(
+                    "Catalog listed %d grills (max grill_id: %d)", len(grills), max_id
+                )
+                return max_id
+
+            delay = 2**attempt
+            _LOGGER.info("Retrying grill catalog in %ss", delay)
+            await sleep(delay)
+
+        raise Error("Could not fetch grill catalog")
+
     async def get_grill_details(
-        self, grill_id: int, attempts: int = 3
+        self,
+        grill_id: int,
+        attempts: int = 3,
+        *,
+        retry_server_errors: bool = True,
     ) -> dict[str, Any]:
         """Gets the data for one grill. Returns an empty dict if the API cannot send it.
 
-        Some IDs do not exist, and the API does not report them in the same way.
-        Most return 404, but some always return 500 (67 and 128 when this was
-        written, checked with many requests). Also, the API sometimes closes the
-        connection during a full run. These problems must not stop the run. Thus,
-        the code tries again after connection errors and server errors. If an ID
-        still does not load, the code skips it, as for a 404.
+        Some IDs do not exist, and the API returns HTTP 500 (not 404) for them
+        (for example 67, 128, 157, and every ID past the last real grill). Also,
+        the API sometimes closes the connection during a full run. These
+        problems must not stop the run. Thus, the code tries again after
+        connection errors and server errors. When `retry_server_errors` is
+        False (used while probing past the catalog upper bound), a 5xx response
+        returns an empty dict immediately without backoff, while 401 and
+        connection errors still retry normally.
 
         The code tries a 401 again, but only after a new `async_login()`. The
         vendor ends or changes sessions during the run. Before, one such error
         stopped the update for the full week. The code never skips a 401, as it
-        skips a 404. If the 401 continues after the last permitted login, the run
-        stops. A list of models that is missing data is worse than no update.
+        skips a missing ID. If the 401 continues after the last permitted login,
+        the run stops. A list of models that is missing data is worse than no
+        update.
 
         The code raises client errors other than 401 and 404 with no change.
         """
@@ -230,12 +285,11 @@ class GrillApi:
                         raise
                 elif ex.status < 500:
                     raise
-                elif attempt == attempts:
+                elif not retry_server_errors or attempt == attempts:
                     _LOGGER.warning(
-                        "Skipping grill ID %s: server returned %s on all %s attempts",
+                        "Skipping grill ID %s: server returned %s",
                         grill_id,
                         ex.status,
-                        attempts,
                     )
                     self.last_status = ex.status
                     return {}
@@ -265,62 +319,93 @@ async def fetch_all_grills(
     *,
     start_id: int = 1,
     min_scan_id: int = MIN_SCAN_ID,
+    catalog_max_id: int | None = None,
     max_grill_id: int = MAX_GRILL_ID,
     max_consecutive_misses: int = MAX_CONSECUTIVE_MISSES,
     max_consecutive_server_errors: int = MAX_CONSECUTIVE_SERVER_ERRORS,
 ) -> tuple[dict[str, dict[str, Any]], list[int]]:
-    """Fetches grill definitions by ID, scanning past `min_scan_id` until misses stop.
+    """Fetches grill definitions by ID, scanning past the known range until misses stop.
 
-    Always scans IDs `start_id` through `min_scan_id - 1` so gaps in older IDs
-    never stop the scan early. Starting at `min_scan_id`, tracks 404 probe
-    misses since the last found grill (ignoring isolated 5xx errors so a
-    permanent 500 ID does not prevent termination) and stops after
-    `max_consecutive_misses` such 404 misses, excluding only those trailing 404
-    probe misses from `skipped` (any 5xx IDs remain in `skipped`). Raises
-    `Error` if `max_consecutive_server_errors` consecutive IDs fail with 5xx
-    errors.
+    Always scans IDs `start_id` through `tail_start_id - 1` (where
+    `tail_start_id = max(min_scan_id, (catalog_max_id or 0) + 1)`) so gaps in
+    known IDs never stop the scan early. Before `tail_start_id` (or before any
+    grill is found), `max_consecutive_server_errors` consecutive 5xx responses
+    abort the scan.
+
+    Starting at `tail_start_id`, the Dansons API returns HTTP 500 (not 404) for
+    nonexistent IDs, so both 404 and 5xx responses count as trailing probe
+    misses without per-ID 5xx retry backoff. Once `max_consecutive_misses`
+    trailing misses occur, if any of them was a 5xx response, the function
+    re-fetches the last found grill ID to confirm that the API is still healthy
+    before stopping. Trailing probe misses are excluded from `skipped`.
     """
+    tail_start_id = max(min_scan_id, (catalog_max_id or 0) + 1)
     grills: dict[str, dict[str, Any]] = {}
     skipped: list[int] = []
-    trailing_404_misses: list[int] = []
+    trailing_misses: list[int] = []
+    trailing_had_server_error = False
     consecutive_server_errors = 0
+    last_found_id: int | None = None
     stopped_on_misses = False
 
     for i in range(start_id, max_grill_id + 1):
-        grill = await api.get_grill_details(i)
+        in_tail = i >= tail_start_id
+        grill = await api.get_grill_details(i, retry_server_errors=not in_tail)
         if not grill:
             status = getattr(api, "last_status", None)
-            if isinstance(status, int) and status >= 500:
-                skipped.append(i)
+            is_server_error = isinstance(status, int) and status >= 500
+            if (
+                in_tail
+                and last_found_id is not None
+                and (status == 404 or is_server_error)
+            ):
+                trailing_misses.append(i)
+                if is_server_error:
+                    trailing_had_server_error = True
+                if len(trailing_misses) >= max_consecutive_misses:
+                    if trailing_had_server_error:
+                        _LOGGER.info(
+                            "Verifying API health with grill_id %d after %d trailing misses",
+                            last_found_id,
+                            len(trailing_misses),
+                        )
+                        if not await api.get_grill_details(last_found_id):
+                            raise Error(
+                                f"Aborting grill scan at grill_id {i}: API health "
+                                f"check failed for grill_id {last_found_id}"
+                            )
+                    _LOGGER.info(
+                        "Stopping scan at grill_id %d after %d consecutive misses",
+                        i,
+                        len(trailing_misses),
+                    )
+                    stopped_on_misses = True
+                    break
+                continue
+
+            if trailing_misses:
+                skipped.extend(trailing_misses)
+                trailing_misses.clear()
+                trailing_had_server_error = False
+
+            skipped.append(i)
+            if is_server_error:
                 consecutive_server_errors += 1
                 if consecutive_server_errors >= max_consecutive_server_errors:
                     raise Error(
                         f"Aborting grill scan at grill_id {i} after "
                         f"{consecutive_server_errors} consecutive server errors"
                     )
-                continue
-            consecutive_server_errors = 0
-            if status == 404 and i >= min_scan_id:
-                trailing_404_misses.append(i)
-                if len(trailing_404_misses) >= max_consecutive_misses:
-                    _LOGGER.info(
-                        "Stopping scan at grill_id %d after %d 404 misses",
-                        i,
-                        len(trailing_404_misses),
-                    )
-                    stopped_on_misses = True
-                    break
             else:
-                if trailing_404_misses:
-                    skipped.extend(trailing_404_misses)
-                    trailing_404_misses.clear()
-                skipped.append(i)
+                consecutive_server_errors = 0
             continue
 
-        if trailing_404_misses:
-            skipped.extend(trailing_404_misses)
-            trailing_404_misses.clear()
+        if trailing_misses:
+            skipped.extend(trailing_misses)
+            trailing_misses.clear()
+            trailing_had_server_error = False
         consecutive_server_errors = 0
+        last_found_id = i
 
         # Some models occur two times, with two control board generations.
         # If the key was only the name, the higher ID would replace the
@@ -354,10 +439,10 @@ async def fetch_all_grills(
         grills[name] = grill
 
     if not stopped_on_misses:
-        skipped.extend(trailing_404_misses)
+        skipped.extend(trailing_misses)
         if max_grill_id >= start_id:
             _LOGGER.warning(
-                "Reached max_grill_id (%d) without observing %d 404 misses",
+                "Reached max_grill_id (%d) without observing %d consecutive misses",
                 max_grill_id,
                 max_consecutive_misses,
             )
@@ -378,7 +463,8 @@ async def main():
                 session, cfg["pitboss"]["username"], cfg["pitboss"]["password"]
             )
         await api.login()
-        grills, skipped = await fetch_all_grills(api)
+        catalog_max_id = await api.get_catalog_max_id()
+        grills, skipped = await fetch_all_grills(api, catalog_max_id=catalog_max_id)
 
     # Log a summary. Then, if a run got less data than usual, you can see
     # it in the run output, not only in the diff.
