@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import re
 
+from .dsvm import inspect_bytecode_emitted_fields
 from .grills import (
     DROPPED_STATUS_FIELDS,
     DROPPED_TEMPERATURE_FIELDS,
@@ -272,6 +273,82 @@ def _pbk_temperatures_frame(values: dict[str, object]) -> str:
     return str(frame)
 
 
+def _pbe2_pbh_status_frame(values: dict[str, object]) -> str:
+    """Builds a 47-byte `FE0B` frame for `PBE2` and `PBH` DSVM bytecode."""
+    module_is_on = bool(values.get("moduleIsOn", True))
+    parts = ["00"] * 47
+    parts[0], parts[1] = "FE", "0B"
+    parts[27] = "01" if module_is_on else "00"
+    parts[28] = "02" if module_is_on else "00"
+    for idx, field in (
+        (31, "highTempErr"),
+        (32, "fanErr"),
+        (33, "hotErr"),
+        (34, "motorErr"),
+        (35, "noPellets"),
+        (36, "erL"),
+        (37, "fanState"),
+        (38, "hotState"),
+        (39, "motorState"),
+        (40, "lightState"),
+    ):
+        parts[idx] = _encode(field, values.get(field, False))
+    if values.get("primeState"):
+        parts[40] = "01"
+    parts[46] = "FF"
+    return "".join(parts)
+
+
+def _pbe2_pbh_temperatures_frame(values: dict[str, object]) -> str:
+    """Builds a 30-byte `FE0C` frame for `PBE2` and `PBH` DSVM bytecode."""
+    frame = _Frame("FE0C")
+    frame.add("p1Target", _encode("p1Target", values.get("p1Target", 191)))
+    frame.add("p2Target", _encode("p2Target", values.get("p2Target", 192)))
+    frame.add("p1Temp", _encode("p1Temp", values.get("p1Temp", 161)))
+    frame.add("p2Temp", _encode("p2Temp", values.get("p2Temp", 162)))
+    # In PBE2/PBH bytecode, both bytes [14:17] and [17:20] write probeIndex 3,
+    # so [17:20] wins and sets `p3Temp`.
+    frame.add("probe3Ignored", encode_temperature(960))
+    frame.add("p3Temp", _encode("p3Temp", values.get("p3Temp", 960)))
+    frame.add("reserved", "000000")
+    frame.add("grillSetTemp", _encode("grillSetTemp", values.get("grillSetTemp", 225)))
+    frame.add("grillTemp", _encode("grillTemp", values.get("grillTemp", 215)))
+    frame.add("isFahrenheit", _encode("isFahrenheit", values.get("isFahrenheit", True)))
+    return str(frame)
+
+
+def _pbf_frame(prefix: str, values: dict[str, object]) -> str:
+    """Builds a 52-byte `FE0B`/`FE0C` frame for `PBF` DSVM bytecode."""
+    module_is_on = bool(values.get("moduleIsOn", True))
+    frame = _Frame(prefix)
+    frame.add("p1Target", _encode("p1Target", values.get("p1Target", 191)))
+    frame.add("p2Target", _encode("p2Target", values.get("p2Target", 192)))
+    frame.add("p3Target", "000000")
+    frame.add("p4Target", "000000")
+    frame.add("p1Temp", _encode("p1Temp", values.get("p1Temp", 161)))
+    frame.add("p2Temp", _encode("p2Temp", values.get("p2Temp", 162)))
+    frame.add("p3Temp", _encode("p3Temp", values.get("p3Temp", 163)))
+    frame.add("p4Temp", _encode("p4Temp", values.get("p4Temp", 164)))
+    frame.add("griddle", "00")
+    frame.add("notifications", "00")
+    frame.add("smartCook", "00")
+    frame.add("grillSetTemp", _encode("grillSetTemp", values.get("grillSetTemp", 225)))
+    frame.add("grillTemp", _encode("grillTemp", values.get("grillTemp", 215)))
+    frame.add("grillPowerStatus", "01" if module_is_on else "00")
+    frame.add("grillMode", "02" if module_is_on else "00")
+    frame.add("fanSpeed", "00")
+    frame.add("smokeLevel", "00")
+    for field in ("highTempErr", "fanErr", "hotErr", "motorErr"):
+        frame.add(field, _encode(field, values.get(field, False)))
+    frame.add("pelletLevel", "00")
+    frame.add("erL", _encode("erL", values.get("erL", False)))
+    for field in ("fanState", "hotState", "motorState", "lightState", "primeState"):
+        frame.add(field, _encode(field, values.get(field, False)))
+    frame.add("smokeState", "00")
+    frame.add("isFahrenheit", _encode("isFahrenheit", values.get("isFahrenheit", True)))
+    return str(frame)
+
+
 def status_frame(grill: Grill, **values: object) -> str:
     """Returns a status (FE0B) payload that the board of this grill accepts.
 
@@ -282,14 +359,21 @@ def status_frame(grill: Grill, **values: object) -> str:
     """
     board = grill.control_board
     if board._status_js_func is None:
-        if board.name != "PBK":
-            raise NotImplementedError(
-                f"Unsupported board for status_frame: {board.name}"
-            )
-        unknown = set(values) - {field for field, _, _ in _STATUS_LAYOUT}
+        allowed = (
+            {f for f, _, _ in _STATUS_LAYOUT} | {f for f, _, _ in _TEMPERATURES_LAYOUT}
+            if board.name == "PBF"
+            else {f for f, _, _ in _STATUS_LAYOUT}
+        )
+        unknown = set(values) - allowed
         if unknown:
             raise ValueError(f"not fields of the FE0B frame: {sorted(unknown)}")
-        return _pbk_status_frame(values)
+        if board.name == "PBK":
+            return _pbk_status_frame(values)
+        if board.name in ("PBE2", "PBH"):
+            return _pbe2_pbh_status_frame(values)
+        if board.name == "PBF":
+            return _pbf_frame("FE0B", values)
+        raise NotImplementedError(f"Unsupported board for status_frame: {board.name}")
     return _build(
         board._status_js_func,
         "FE0B",
@@ -303,14 +387,23 @@ def temperatures_frame(grill: Grill, **values: object) -> str:
     """Returns a temperatures (FE0C) payload that the board of this grill accepts."""
     board = grill.control_board
     if board._temperatures_js_func is None:
-        if board.name != "PBK":
-            raise NotImplementedError(
-                f"Unsupported board for temperatures_frame: {board.name}"
-            )
-        unknown = set(values) - {field for field, _, _ in _TEMPERATURES_LAYOUT}
+        allowed = (
+            {f for f, _, _ in _STATUS_LAYOUT} | {f for f, _, _ in _TEMPERATURES_LAYOUT}
+            if board.name == "PBF"
+            else {f for f, _, _ in _TEMPERATURES_LAYOUT}
+        )
+        unknown = set(values) - allowed
         if unknown:
             raise ValueError(f"not fields of the FE0C frame: {sorted(unknown)}")
-        return _pbk_temperatures_frame(values)
+        if board.name == "PBK":
+            return _pbk_temperatures_frame(values)
+        if board.name in ("PBE2", "PBH"):
+            return _pbe2_pbh_temperatures_frame(values)
+        if board.name == "PBF":
+            return _pbf_frame("FE0C", values)
+        raise NotImplementedError(
+            f"Unsupported board for temperatures_frame: {board.name}"
+        )
     return _build(
         board._temperatures_js_func,
         "FE0C",
@@ -346,6 +439,18 @@ def build_state(grill: Grill, **values: object) -> StateDict:
         and board._temperatures_js_func is None
         and board.has_device_status_parser
     ):
+        allowed = (
+            inspect_bytecode_emitted_fields(board.device_status_bytecode)
+            if board.device_status_bytecode
+            else None
+        )
+        if board.name == "PBF":
+            iot = board.parse_device_status(status_frame(grill, **values))
+            return (
+                iot_status_to_state_dict(iot, allowed_fields=allowed)
+                if iot is not None
+                else StateDict()
+            )
         status_fields = {field for field, _, _ in _STATUS_LAYOUT}
         temp_fields = {field for field, _, _ in _TEMPERATURES_LAYOUT}
         iot = board.parse_device_status(
@@ -362,7 +467,11 @@ def build_state(grill: Grill, **values: object) -> StateDict:
             )
         ) is not None:
             iot = parsed_iot
-        return iot_status_to_state_dict(iot) if iot is not None else StateDict()
+        return (
+            iot_status_to_state_dict(iot, allowed_fields=allowed)
+            if iot is not None
+            else StateDict()
+        )
 
     state = StateDict()
     for build, parse, layout in (

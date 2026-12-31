@@ -2265,14 +2265,12 @@ async def test_pbk_get_state_subscribe_and_clear_notification(conn: FakeTranspor
             )
         assert sent_commands == ["FE0503020000FF", "FE0503000000FF"]
 
-        # `_on_state_received` incrementally merges and clears unplugged probes
-        # and `960` readings so `pb._state` does not retain stale values.
+        # `_on_state_received` incrementally merges and clears unplugged probes.
         fe0c_unplugged = testing.temperatures_frame(
             pb.spec,
             isFahrenheit=True,
-            grillTemp=960,
+            grillTemp=230,
             grillSetTemp=250,
-            smokerActTemp=960,
             p1Temp=960,
             p2Temp=170,
             p1Target=0,
@@ -2280,8 +2278,7 @@ async def test_pbk_get_state_subscribe_and_clear_notification(conn: FakeTranspor
         )
         await pb._on_state_received(None, fe0c_unplugged)
         assert len(received) == 1
-        assert "grillTemp" not in received[0]
-        assert "smokerActTemp" not in received[0]
+        assert received[0]["grillTemp"] == 230
         assert received[0]["grillSetTemp"] == 250
         assert received[0]["moduleIsOn"] is True
         assert received[0]["p1Temp"] is None

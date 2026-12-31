@@ -208,15 +208,14 @@ class TestGetGrills:
         assert all(g.json.get("enabled") is not False for g in grills)
         assert "PB850DX (Copy)" not in names
 
-        # A board with neither a legacy status function nor a next-gen
-        # device_status_function cannot parse status. Thus, get_grills omits it.
+        # A board with neither a legacy status function nor a next-gen parser
+        # cannot parse status. Thus, get_grills omits it.
         assert all(
             g.control_board._status_js_func or g.control_board.has_device_status_parser
             for g in grills
         )
-        assert "PB22KAMZ" in names
-        for bytecode_only in ("PB1300CST3", "PB1300MR", "PB1300CS3", "PBV5P3"):
-            assert bytecode_only not in names
+        for next_gen in ("PB22KAMZ", "PB1300CST3", "PB1300MR", "PB1300CS3", "PBV5P3"):
+            assert next_gen in names
 
     def test_with_control_board(self):
         """Tests that the filter works. This is the only thing that this function does here.
@@ -1108,11 +1107,11 @@ def test_parse_device_status_full_parser_and_status_api():
             "status_function": None,
             "temperature_function": None,
             "device_status_function": js_func,
-            "device_status_bytecode": "RFNWTQ==",
+            "device_status_bytecode": None,
         }
     )
     assert board.has_device_status_parser is True
-    assert board.device_status_bytecode == "RFNWTQ=="
+    assert board.device_status_bytecode is None
 
     # Build 13-byte FE10 payload:
     # bytes 0..1: FE 10
@@ -1497,13 +1496,12 @@ def test_pbk_parse_device_status_and_state_projection():
     assert board.converts_status_to_celsius is True
     assert board.converts_temperatures_to_celsius is True
 
-    # `emits()` reflects PBK's live `device_status_function`.
+    # `emits()` reflects PBK's DSVM bytecode imports (no smokerActTemp on kamado).
     for expected in (
         "moduleIsOn",
         "isFahrenheit",
         "grillTemp",
         "grillSetTemp",
-        "smokerActTemp",
         "p1Temp",
         "p2Temp",
         "p1Target",
@@ -1527,6 +1525,7 @@ def test_pbk_parse_device_status_and_state_projection():
         "err3",
         "p3Temp",
         "p4Temp",
+        "smokerActTemp",
         "recipeStep",
         "recipeTime",
     ):
@@ -1578,7 +1577,7 @@ def test_pbk_parse_device_status_and_state_projection():
     assert state["isFahrenheit"] is True
     assert state["grillTemp"] == 225
     assert state["grillSetTemp"] == 250
-    assert state["smokerActTemp"] == 210
+    assert "smokerActTemp" not in state
     assert state["p1Temp"] == 150
     assert state["p1Target"] == 190
     assert state["p2Temp"] is None
@@ -1611,7 +1610,6 @@ def test_pbk_parse_device_status_and_state_projection():
     assert state_c["isFahrenheit"] is False
     assert state_c["grillTemp"] == 107
     assert state_c["grillSetTemp"] == 121
-    assert state_c["smokerActTemp"] == 100
     assert state_c["p1Temp"] == 65
     assert state_c["p1Target"] == 87
 
