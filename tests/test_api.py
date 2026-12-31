@@ -2335,3 +2335,253 @@ async def test_pbk_clear_notification_before_status_and_whitespace(
                 await pb.clear_notification(api.NotificationFlag.HIGH_TEMPERATURE_ALERT)
     finally:
         await pb.stop()
+
+
+def test_top_level_iot_device_status_exports():
+    """`pytboss` exports `IOTDeviceStatus` and its nested TypedDict types."""
+    import pytboss
+
+    assert pytboss.IOTDeviceStatus is grills.IOTDeviceStatus
+    assert pytboss.IOTTemperature is grills.IOTTemperature
+    assert pytboss.IOTProbeStatus is grills.IOTProbeStatus
+    assert pytboss.IOTRecipeStatus is grills.IOTRecipeStatus
+    assert pytboss.IOTTimerStatus is grills.IOTTimerStatus
+
+
+@pytest.mark.asyncio
+async def test_device_status_public_api_next_gen(conn: FakeTransport):
+    """`device_status`, `get_device_status()`, and `subscribe_device_status()` work on next-gen boards."""
+    from pytboss import testing
+
+    pb = api.PitBoss(conn, "PB22KAMZ", password=conn.password)
+    assert pb.device_status is None
+
+    sync_received: list[grills.IOTDeviceStatus] = []
+    async_received: list[grills.IOTDeviceStatus] = []
+    state_received: list[grills.StateDict] = []
+
+    def sync_cb(status: grills.IOTDeviceStatus) -> None:
+        sync_received.append(status)
+
+    async def async_cb(status: grills.IOTDeviceStatus) -> None:
+        async_received.append(status)
+
+    await pb.subscribe_state(lambda s: state_received.append(dict(s)))  # type: ignore[arg-type]
+    await pb.subscribe_device_status(sync_cb)
+    await pb.subscribe_device_status(async_cb)
+    await pb.start()
+    try:
+        assert pb.device_status is None
+
+        fe0b = testing.status_frame(
+            pb.spec,
+            moduleIsOn=True,
+            isFahrenheit=True,
+            grillTemp=225,
+            smokerActTemp=210,
+            p1Temp=150,
+            p2Temp=165,
+            p1Target=190,
+            p2Target=200,
+            fanState=True,
+        )
+        fe0c = testing.temperatures_frame(
+            pb.spec,
+            isFahrenheit=True,
+            grillTemp=225,
+            grillSetTemp=250,
+            smokerActTemp=210,
+            p1Temp=150,
+            p2Temp=165,
+            p1Target=190,
+            p2Target=200,
+        )
+
+        # `get_device_status()` fetches via `PB.GetState`, updates state, and returns a copy.
+        with mock.patch.object(
+            conn,
+            "send_command",
+            AsyncMock(return_value={"sc_11": fe0b, "sc_12": fe0c}),
+        ):
+            fetched = await pb.get_device_status()
+        assert fetched is not None
+        assert fetched["mode"] != grills.IOTDeviceMode.OFF
+        assert fetched["statusFlags"] & grills.IOTStatusFlags.FAN_STATE
+        assert fetched["grillTemp"]["temperature"] == 225
+        assert fetched["grillTemp"]["setPoint"] == 250
+        assert fetched["temperatureUnit"] == "F"
+        assert pb._state["grillTemp"] == 225
+        assert pb._state["fanState"] is True
+        # `get_device_status()` does not fire push subscribers (mirrors `get_state()`).
+        assert sync_received == []
+        assert async_received == []
+        assert state_received == []
+
+        # Mutating the returned dict or `pb.device_status` (including nested
+        # `probes` entries) does not affect internal state.
+        fetched["grillTemp"]["temperature"] = 999
+        fetched["mode"] = grills.IOTDeviceMode.OFF
+        fetched["probes"][0]["temperature"] = 999
+        cached = pb.device_status
+        assert cached is not None
+        assert cached["grillTemp"]["temperature"] == 225
+        assert cached["mode"] != grills.IOTDeviceMode.OFF
+        assert cached["probes"][0]["temperature"] == 150
+        cached["grillTemp"]["temperature"] = 888
+        cached["probes"][0]["temperature"] = 888
+        cached_again = pb.device_status
+        assert cached_again is not None
+        assert cached_again["grillTemp"]["temperature"] == 225
+        assert cached_again["probes"][0]["temperature"] == 150
+
+        # `get_state()` also refreshes `pb.device_status`.
+        fe0c_polled = testing.temperatures_frame(
+            pb.spec,
+            isFahrenheit=True,
+            grillTemp=230,
+            grillSetTemp=250,
+            p1Temp=152,
+            p2Temp=167,
+            p1Target=190,
+            p2Target=200,
+        )
+        with mock.patch.object(
+            conn,
+            "send_command",
+            AsyncMock(return_value={"sc_11": "", "sc_12": fe0c_polled}),
+        ):
+            polled_state = await pb.get_state()
+        assert polled_state["grillTemp"] == 230
+        polled_ds = pb.device_status
+        assert polled_ds is not None
+        assert polled_ds["grillTemp"]["temperature"] == 230
+
+        # Empty `PB.GetState` returns `None` without clobbering cached `device_status`.
+        with mock.patch.object(
+            conn,
+            "send_command",
+            AsyncMock(return_value={"sc_11": "", "sc_12": ""}),
+        ):
+            assert await pb.get_device_status() is None
+        assert pb.device_status == polled_ds
+
+        # Pushed updates invoke both sync and async `subscribe_device_status` callbacks.
+        fe0c_next = testing.temperatures_frame(
+            pb.spec,
+            isFahrenheit=True,
+            grillTemp=240,
+            grillSetTemp=250,
+            p1Temp=155,
+            p2Temp=170,
+            p1Target=190,
+            p2Target=200,
+        )
+        await pb._on_state_received(None, fe0c_next)
+        assert len(sync_received) == 1
+        assert len(async_received) == 1
+        assert sync_received[0]["grillTemp"]["temperature"] == 240
+        assert async_received[0]["grillTemp"]["temperature"] == 240
+        # Subscribers share one copy per update, isolated from `pb.device_status`.
+        sync_received[0]["grillTemp"]["temperature"] = 777
+        latest = pb.device_status
+        assert latest is not None
+        assert latest["grillTemp"]["temperature"] == 240
+
+        # Malformed payloads do not fire callbacks or overwrite `device_status`.
+        await pb._on_state_received("FE0B00", "FE0C00")
+        assert len(sync_received) == 1
+        assert len(async_received) == 1
+        assert pb.device_status == latest
+    finally:
+        await pb.stop()
+
+
+@pytest.mark.asyncio
+async def test_device_status_public_api_legacy_board(conn: FakeTransport):
+    """Legacy boards return `None` from `device_status` and `get_device_status()` and never fire callbacks."""
+    pb = api.PitBoss(conn, "PBV4PS2", password=conn.password)
+    received: list[grills.IOTDeviceStatus] = []
+    await pb.subscribe_device_status(received.append)
+    await pb.start()
+    try:
+        assert pb.device_status is None
+        with mock.patch.object(conn, "send_command", AsyncMock()) as mock_send:
+            assert await pb.get_device_status() is None
+            mock_send.assert_not_awaited()
+
+        await pb._on_state_received(
+            "FE0B01070001080001070509060009060009060009060001000000000000000100000000000000000100FF",
+            None,
+        )
+        assert pb.device_status is None
+        assert received == []
+    finally:
+        await pb.stop()
+
+
+@pytest.mark.asyncio
+async def test_subscribe_device_status_error_isolation_and_ordering(
+    conn: FakeTransport,
+):
+    """Subscriber errors are isolated and concurrent updates preserve per-update ordering."""
+    from pytboss import testing
+
+    pb = api.PitBoss(conn, "PB22KAMZ", password=conn.password)
+    await pb.start()
+
+    events: list[str] = []
+    first_state_started = asyncio.Event()
+    release_first_state = asyncio.Event()
+
+    async def slow_state_cb(state: grills.StateDict) -> None:
+        temp = state.get("grillTemp")
+        events.append(f"state1:{temp}")
+        if temp == 225:
+            first_state_started.set()
+            await release_first_state.wait()
+
+    def second_state_cb(state: grills.StateDict) -> None:
+        events.append(f"state2:{state.get('grillTemp')}")
+
+    def failing_ds_cb(_status: grills.IOTDeviceStatus) -> None:
+        raise RuntimeError("boom")
+
+    async def tracking_ds_cb(status: grills.IOTDeviceStatus) -> None:
+        temp = status["grillTemp"]["temperature"]
+        # `pb.device_status` must match the update being dispatched (no torn
+        # read from a concurrent queued update) and must not deadlock.
+        cached = pb.device_status
+        assert cached is not None
+        assert cached["grillTemp"]["temperature"] == temp
+        events.append(f"ds:{temp}")
+
+    await pb.subscribe_state(slow_state_cb)
+    await pb.subscribe_state(second_state_cb)
+    await pb.subscribe_device_status(failing_ds_cb)
+    await pb.subscribe_device_status(tracking_ds_cb)
+
+    try:
+        frame1 = testing.temperatures_frame(
+            pb.spec, isFahrenheit=True, grillTemp=225, grillSetTemp=250
+        )
+        frame2 = testing.temperatures_frame(
+            pb.spec, isFahrenheit=True, grillTemp=235, grillSetTemp=250
+        )
+
+        task1 = asyncio.create_task(pb._on_state_received(None, frame1))
+        await first_state_started.wait()
+        task2 = asyncio.create_task(pb._on_state_received(None, frame2))
+        await asyncio.sleep(0)
+        release_first_state.set()
+        await asyncio.gather(task1, task2)
+
+        assert events == [
+            "state1:225",
+            "state2:225",
+            "ds:225",
+            "state1:235",
+            "state2:235",
+            "ds:235",
+        ]
+    finally:
+        await pb.stop()

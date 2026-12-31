@@ -1,6 +1,7 @@
 """High-level client API for controlling PitBoss/Dansons grills."""
 
 import asyncio
+import copy
 import inspect
 import json
 import logging
@@ -16,7 +17,14 @@ from .config import Config
 from .dsvm import inspect_bytecode_emitted_fields
 from .exceptions import RPCError, UnsupportedOperation
 from .fs import FileSystem
-from .grills import Command, Grill, StateDict, get_grill, iot_status_to_state_dict
+from .grills import (
+    Command,
+    Grill,
+    IOTDeviceStatus,
+    StateDict,
+    get_grill,
+    iot_status_to_state_dict,
+)
 from .ota import OTA
 from .transport import METHOD_NOT_FOUND_CODE, RPCResult, Transport, as_dict
 from .wifi import WiFi
@@ -37,6 +45,9 @@ _LOGGER = logging.getLogger("pytboss")
 
 StateCallback = Callable[[StateDict], Awaitable[None] | None]
 """A callback function that receives updated grill state."""
+
+DeviceStatusCallback = Callable[[IOTDeviceStatus], Awaitable[None] | None]
+"""A callback function that receives updated next-generation device status."""
 
 VDataCallback = Callable[[dict], Awaitable[None] | None]
 """A callback function that receives updated VData."""
@@ -171,14 +182,27 @@ class PitBoss:
         self._lock = asyncio.Lock()  # Protects the state and the subscriber lists.
         self._callback_lock = asyncio.Lock()  # Calls subscribers one update at a time.
         self._state_callbacks: list[StateCallback] = []
+        self._device_status_callbacks: list[DeviceStatusCallback] = []
         self._vdata_callbacks: list[VDataCallback] = []
         self._state = StateDict()
-        self._device_status: dict[str, Any] | None = None
+        self._device_status: IOTDeviceStatus | None = None
         self._pbl_last_p1_target: int = _PBL_DEFAULT_P1_TARGET_F
         self._pbl_last_p1_target_is_f: bool = True
         self._pbl_p1_target_valid: bool = False
         self._last_uptime: float | None = None
         self._last_uptime_check: float = 0.0
+
+    @property
+    def device_status(self) -> IOTDeviceStatus | None:
+        """Returns a copy of the latest parsed `IOTDeviceStatus`, or `None`.
+
+        Returns `None` before any next-generation status packet has been
+        parsed, and always returns `None` for boards that do not use
+        `IOTDeviceStatus` parsing.
+        """
+        if self._device_status is None:
+            return None
+        return copy.deepcopy(self._device_status)
 
     def is_connected(self) -> bool:
         """Returns True if the connection to the grill is open."""
@@ -214,6 +238,19 @@ class PitBoss:
         async with self._lock:
             self._state_callbacks.append(callback)
 
+    async def subscribe_device_status(self, callback: DeviceStatusCallback) -> None:
+        """Registers a callback that gets next-generation `IOTDeviceStatus` updates.
+
+        This callback runs only for boards that use `IOTDeviceStatus` parsing.
+        If there are many callbacks, they all get the same dict instance for
+        one update. Do not change it.
+
+        :param callback: The function that gets the updated device status.
+        """
+        # TODO: Return a handle for unsubscribe.
+        async with self._lock:
+            self._device_status_callbacks.append(callback)
+
     async def subscribe_vdata(self, callback: VDataCallback):
         """Registers a callback that gets VData updates.
 
@@ -244,17 +281,33 @@ class PitBoss:
             _LOGGER.debug("Ignoring state received before start()")
             return
         if self._uses_device_status_parser():
-            async with self._lock:
-                if (
-                    self._apply_device_status_locked(
-                        status_payload, temperatures_payload
+            # Acquire `_callback_lock` before `_lock` so a concurrent pushed
+            # update cannot mutate `_state` or `_device_status` while an
+            # earlier update's subscribers are still running. Release `_lock`
+            # before invoking callbacks so subscribers may call `get_state()`,
+            # `get_device_status()`, or `subscribe_*()` without deadlocking.
+            async with self._callback_lock:
+                async with self._lock:
+                    if (
+                        self._apply_device_status_locked(
+                            status_payload, temperatures_payload
+                        )
+                        is None
+                    ):
+                        _LOGGER.debug("Could not parse state payload")
+                        return
+                    state_callbacks = list(self._state_callbacks)
+                    device_status_callbacks = list(self._device_status_callbacks)
+                    device_status = (
+                        copy.deepcopy(self._device_status)
+                        if device_status_callbacks and self._device_status is not None
+                        else None
                     )
-                    is None
-                ):
-                    _LOGGER.debug("Could not parse state payload")
-                    return
-                callbacks = list(self._state_callbacks)
-            await self._dispatch(callbacks, self._state, "state")
+                await self._invoke_callbacks(state_callbacks, self._state, "state")
+                if device_status_callbacks and device_status is not None:
+                    await self._invoke_callbacks(
+                        device_status_callbacks, device_status, "device_status"
+                    )
             return
         parsed_status = (
             self.spec.control_board.parse_status(status_payload)
@@ -424,6 +477,22 @@ class PitBoss:
             callbacks = list(self._vdata_callbacks)
         await self._dispatch(callbacks, vdata, "vdata")
 
+    async def _invoke_callbacks(
+        self,
+        callbacks: Sequence[Callable[[Any], Awaitable[None] | None]],
+        payload: Any,
+        kind: str,
+    ) -> None:
+        """Invokes each callback with `payload`, isolating subscriber errors.
+
+        Caller must hold `self._callback_lock` and must not hold `self._lock`.
+        """
+        for callback in callbacks:
+            try:
+                await _invoke(callback, payload)
+            except Exception:
+                _LOGGER.exception("Error in %s subscriber", kind)
+
     async def _dispatch(
         self,
         callbacks: Sequence[Callable[[Any], Awaitable[None] | None]],
@@ -449,11 +518,7 @@ class PitBoss:
         # TODO: Run the callbacks at the same time.
         # TODO: Send copies of the payload, so that subscribers cannot change it.
         async with self._callback_lock:
-            for callback in callbacks:
-                try:
-                    await _invoke(callback, payload)
-                except Exception:
-                    _LOGGER.exception("Error in %s subscriber", kind)
+            await self._invoke_callbacks(callbacks, payload, kind)
 
     async def _authenticate(self, params: dict) -> dict:
         """Returns a copy of `params` with the encoded password added.
@@ -914,6 +979,31 @@ class PitBoss:
             return StateDict()
         async with self._lock:
             return self._apply_state_update_locked(parsed_status, parsed_temps)
+
+    async def get_device_status(self) -> IOTDeviceStatus | None:
+        """Sends an RPC to the grill and returns the parsed `IOTDeviceStatus`.
+
+        This method asks the grill for fresh state via `PB.GetState`, updates
+        both `device_status` and the stored `StateDict`, and returns a copy of
+        the parsed `IOTDeviceStatus`. Like `get_state()`, it does not invoke
+        `subscribe_state()` or `subscribe_device_status()` callbacks.
+
+        Returns `None` if this control board does not use `IOTDeviceStatus`
+        parsing, or if the grill returned no parseable payload.
+        """
+        if not self._uses_device_status_parser():
+            return None
+        resp = as_dict(
+            await self._conn.send_command("PB.GetState", await self._authenticate({}))
+        )
+        sc_11 = resp.get("sc_11")
+        sc_12 = resp.get("sc_12")
+        async with self._lock:
+            if self._apply_device_status_locked(sc_11, sc_12) is None:
+                return None
+            if self._device_status is None:
+                return None
+            return copy.deepcopy(self._device_status)
 
     async def get_firmware_version(self) -> dict:
         """Returns the firmware version installed on the grill."""
