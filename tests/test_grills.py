@@ -198,6 +198,10 @@ class TestGetGrills:
         for unsupported in grills_lib.UNSUPPORTED_MODELS:
             assert unsupported not in names
 
+        # Disabled entries (such as cloud-side copy rows) are excluded.
+        assert all(g.json.get("enabled") is not False for g in grills)
+        assert "PB850DX (Copy)" not in names
+
         # A board with no function to parse the status cannot send data. Thus,
         # the function does not give its models.
         assert all(g.control_board._status_js_func for g in grills)

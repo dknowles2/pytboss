@@ -1215,8 +1215,9 @@ def _parse_temp_steps(raw: Any) -> list[int]:
 def get_grills(control_board: str | None = None) -> Iterable[Grill]:
     """Returns the grill specifications.
 
-    The result does not include grills with no function to parse the status,
-    or grills with a name in `UNSUPPORTED_MODELS`. There is no error for them.
+    The result does not include disabled grills (`enabled: false`), grills with
+    no function to parse the status, or grills with a name in
+    `UNSUPPORTED_MODELS`. There is no error for them.
 
     Some models are sold with two control board generations. These models
     have one entry for each board. Without `control_board`, the result has
@@ -1228,6 +1229,8 @@ def get_grills(control_board: str | None = None) -> Iterable[Grill]:
     """
     seen = set()
     for grill in _get_grills().values():
+        if grill.get("enabled") is False:
+            continue
         if not grill["control_board"].get("status_function"):
             continue
         if grill["name"] in UNSUPPORTED_MODELS:

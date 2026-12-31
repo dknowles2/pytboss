@@ -339,6 +339,23 @@ async def test_fetch_all_grills_keeps_both_boards_and_handles_alternating_duplic
     assert grills["PB1150DX"]["id"] == 3
 
 
+async def test_fetch_all_grills_skips_disabled_grills():
+    api = MagicMock(spec=GrillApi)
+    api.last_status = 404
+    by_id = {
+        1: {**_grill_with_board("PB850DX", "PBL3"), "enabled": True},
+        2: {**_grill_with_board("PB850DX (Copy)", "PBL3"), "enabled": False},
+    }
+    api.get_grill_details = AsyncMock(side_effect=lambda i, **_kwargs: by_id.get(i, {}))
+
+    grills, skipped = await fetch_all_grills(
+        api, start_id=1, min_scan_id=1, max_grill_id=5, max_consecutive_misses=1
+    )
+
+    assert list(grills) == ["PB850DX"]
+    assert skipped == []
+
+
 async def test_fetch_all_grills_stops_on_500_tail_after_health_check_passes():
     """Trailing 500s in the tail stop cleanly once the last found ID still returns 200."""
     api = MagicMock(spec=GrillApi)
