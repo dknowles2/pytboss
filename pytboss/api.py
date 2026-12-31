@@ -9,13 +9,13 @@ from collections.abc import Awaitable, Callable, Sequence
 from enum import IntEnum, IntFlag
 from math import ceil, floor
 from time import monotonic
-from typing import Any
+from typing import Any, cast
 
 from .codec import WIFI_KEY, encode, timed_key
 from .config import Config
 from .exceptions import RPCError, UnsupportedOperation
 from .fs import FileSystem
-from .grills import Grill, StateDict, get_grill
+from .grills import Command, Grill, StateDict, get_grill, iot_status_to_state_dict
 from .ota import OTA
 from .transport import METHOD_NOT_FOUND_CODE, RPCResult, Transport, as_dict
 from .wifi import WiFi
@@ -172,6 +172,7 @@ class PitBoss:
         self._state_callbacks: list[StateCallback] = []
         self._vdata_callbacks: list[VDataCallback] = []
         self._state = StateDict()
+        self._device_status: dict[str, Any] | None = None
         self._pbl_last_p1_target: int = _PBL_DEFAULT_P1_TARGET_F
         self._pbl_last_p1_target_is_f: bool = True
         self._pbl_p1_target_valid: bool = False
@@ -241,6 +242,19 @@ class PitBoss:
             # next update arrives a few seconds after `start()` completes.
             _LOGGER.debug("Ignoring state received before start()")
             return
+        if self._uses_device_status_parser():
+            async with self._lock:
+                if (
+                    self._apply_device_status_locked(
+                        status_payload, temperatures_payload
+                    )
+                    is None
+                ):
+                    _LOGGER.debug("Could not parse state payload")
+                    return
+                callbacks = list(self._state_callbacks)
+            await self._dispatch(callbacks, self._state, "state")
+            return
         parsed_status = (
             self.spec.control_board.parse_status(status_payload)
             if status_payload
@@ -265,6 +279,45 @@ class PitBoss:
             self._apply_state_update_locked(parsed_status, parsed_temps)
             callbacks = list(self._state_callbacks)
         await self._dispatch(callbacks, self._state, "state")
+
+    def _uses_device_status_parser(self) -> bool:
+        """Returns True if this grill uses next-gen `IOTDeviceStatus` parsing."""
+        board = self.spec.control_board
+        return (
+            board._status_js_func is None
+            and board._temperatures_js_func is None
+            and board.has_device_status_parser
+        )
+
+    def _apply_device_status_locked(
+        self,
+        status_payload: str | None,
+        temperatures_payload: str | None,
+    ) -> StateDict | None:
+        """Parses next-gen payloads into `_device_status` and merges into `_state`.
+
+        Caller must hold `self._lock`.
+        """
+        board = self.spec.control_board
+        current = self._device_status
+        updated = False
+        for payload in (status_payload, temperatures_payload):
+            if not payload:
+                continue
+            parsed = board.parse_device_status(payload, current_status=current)
+            if parsed is not None:
+                current = parsed
+                updated = True
+        if not updated or current is None:
+            return None
+        self._device_status = current
+        state = iot_status_to_state_dict(current)
+        # Replace contents in place so subscribers keep the same `StateDict`
+        # instance while cleared readings (such as 960 / unplugged probes) do
+        # not leave stale keys behind.
+        cast(dict[str, Any], self._state).clear()
+        self._state.update(state)
+        return state
 
     def _apply_state_update_locked(
         self,
@@ -414,9 +467,14 @@ class PitBoss:
             "PB.SendMCUCommand", await self._authenticate({"command": cmd})
         )
 
-    async def _send_command(self, slug: str, *args) -> RPCResult:
+    def _render_command(self, slug: str, *args: Any) -> str:
         cmd = self.spec.control_board.commands[slug]
-        return await self._send_hex_command(cmd(*args))
+        if isinstance(cmd, Command) and self._device_status is not None:
+            return cmd(*args, status=self._device_status)
+        return cmd(*args)
+
+    async def _send_command(self, slug: str, *args) -> RPCResult:
+        return await self._send_hex_command(self._render_command(slug, *args))
 
     async def _send_optional_command(self, slug: str, *args: Any) -> RPCResult:
         if slug not in self.spec.control_board.commands:
@@ -501,10 +559,10 @@ class PitBoss:
 
         Returns None if the board has no command for this probe.
 
-        In all the model data, only `set-probe-1-temperature` (42 of 137
-        models) and `set-probe-2-temperature` (26 models) exist. No board has
-        a command for probe 3 or probe 4. The board sets which method a probe
-        uses, so the caller does not have to find it.
+        Most boards have commands only for probe 1 or probes 1 and 2; newer
+        four-probe boards such as `PBF` also define commands for probes 3 and 4.
+        The board sets which method a probe uses, so the caller does not have
+        to find it.
         """
         command = f"set-probe-{probe_number}-temperature"
         if command in self.spec.control_board.commands:
@@ -773,12 +831,17 @@ class PitBoss:
 
         :param notification: Non-empty `NotificationFlag` bitmask (`1..0xFF`).
         :param reset: If True, resets the notification; if False, dismisses it.
+            On boards whose vendor command re-sends the current probe setpoint
+            to dismiss a probe notification, calling with `reset=False` before
+            any status packet has arrived (or without an active setpoint) falls
+            back to resetting the probe setpoint to 0.
         :raise TypeError: If `notification` is not a `NotificationFlag` or `int`
             (or is a `bool`), or if `reset` is not a `bool`.
         :raise ValueError: If `notification` is 0, negative, or sets unknown
             bits outside `0xFF`.
         :raise pytboss.exceptions.UnsupportedOperation: If the board has no
-            `clear-notification` command.
+            `clear-notification` command, or does not support clearing the
+            requested notification flag(s).
         """
         mask = _require_int(notification, "notification")
         if mask <= 0 or (mask & ~_ALL_NOTIFICATION_FLAGS):
@@ -787,7 +850,12 @@ class PitBoss:
             )
         if not isinstance(reset, bool):
             raise TypeError(f"reset must be a bool, not {type(reset).__name__}")
-        return await self._send_optional_command("clear-notification", mask, reset)
+        if "clear-notification" not in self.spec.control_board.commands:
+            raise UnsupportedOperation
+        hex_cmd = self._render_command("clear-notification", mask, reset)
+        if not hex_cmd or not hex_cmd.strip():
+            raise UnsupportedOperation
+        return await self._send_hex_command(hex_cmd)
 
     async def turn_primer_motor_on(self) -> RPCResult:
         """Turns the primer motor on.
@@ -826,15 +894,15 @@ class PitBoss:
         #
         # The firmware sets them again from the next reply. Thus, a request
         # in that time gets empty strings, not an error.
-        parsed_status = (
-            self.spec.control_board.parse_status(sc_11)
-            if (sc_11 := resp.get("sc_11"))
-            else None
-        )
+        sc_11 = resp.get("sc_11")
+        sc_12 = resp.get("sc_12")
+        if self._uses_device_status_parser():
+            async with self._lock:
+                state = self._apply_device_status_locked(sc_11, sc_12)
+            return state if state is not None else StateDict()
+        parsed_status = self.spec.control_board.parse_status(sc_11) if sc_11 else None
         parsed_temps = (
-            self.spec.control_board.parse_temperatures(sc_12)
-            if (sc_12 := resp.get("sc_12"))
-            else None
+            self.spec.control_board.parse_temperatures(sc_12) if sc_12 else None
         )
         if not parsed_status and not parsed_temps:
             return StateDict()

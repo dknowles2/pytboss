@@ -1,5 +1,6 @@
 import builtins
 import copy
+import dataclasses
 import re
 import threading
 from contextlib import contextmanager
@@ -176,6 +177,11 @@ def all_variants() -> list[grills_lib.Grill]:
     return [grill for board in sorted(boards) for grill in grills_lib.get_grills(board)]
 
 
+def legacy_variants() -> list[grills_lib.Grill]:
+    """Returns variants that use legacy `status_function`/`temperature_function`."""
+    return [grill for grill in all_variants() if grill.control_board._status_js_func]
+
+
 class TestGetGrills:
     def test_plain(self):
         """Tests the three things that this function does, not only that it returned rows.
@@ -202,9 +208,15 @@ class TestGetGrills:
         assert all(g.json.get("enabled") is not False for g in grills)
         assert "PB850DX (Copy)" not in names
 
-        # A board with no function to parse the status cannot send data. Thus,
-        # the function does not give its models.
-        assert all(g.control_board._status_js_func for g in grills)
+        # A board with neither a legacy status function nor a next-gen
+        # device_status_function cannot parse status. Thus, get_grills omits it.
+        assert all(
+            g.control_board._status_js_func or g.control_board.has_device_status_parser
+            for g in grills
+        )
+        assert "PB22KAMZ" in names
+        for bytecode_only in ("PB1300CST3", "PB1300MR", "PB1300CS3", "PBV5P3"):
+            assert bytecode_only not in names
 
     def test_with_control_board(self):
         """Tests that the filter works. This is the only thing that this function does here.
@@ -237,7 +249,7 @@ class TestGetGrills:
         """
         assert grill.has_mpc is True or grill.has_mpc is False
 
-    @pytest.mark.parametrize("grill", all_variants(), ids=idfn)
+    @pytest.mark.parametrize("grill", legacy_variants(), ids=idfn)
     def test_parse_temperatures(self, grill: grills_lib.Grill):
         assert grill.control_board._temperatures_js_func is not None
         js = JSFunc(grill.control_board._temperatures_js_func)
@@ -286,7 +298,7 @@ class TestGetGrills:
                     temp = f_to_c(want[key])
                 assert status[key] == temp, f"{key}: {status[key]} != {temp}"  # type: ignore[literal-required]
 
-    @pytest.mark.parametrize("grill", all_variants(), ids=idfn)
+    @pytest.mark.parametrize("grill", legacy_variants(), ids=idfn)
     def test_parse_state(self, grill: grills_lib.Grill):
         assert grill.control_board._status_js_func is not None
         js = JSFunc(grill.control_board._status_js_func)
@@ -1394,3 +1406,240 @@ def test_parse_device_status_edge_cases_and_shadowing_safety():
         }
     )
     assert silent_board.parse_device_status("FE") is None
+
+
+def test_command_this_context_and_clear_notification():
+    """`Command` binds `this.status` and `this.getCommandText` for next-gen commands."""
+    pbk = grills_lib.get_grill("PB22KAMZ").control_board
+    pbf = grills_lib.get_grill("PB1300MR").control_board
+
+    for board in (pbk, pbf):
+        clear = board.commands["clear-notification"]
+        # High/low temperature alerts work with no prior status.
+        assert clear(32, False) == "FE220101FF"
+        assert clear(32, True) == "FE220100FF"
+        assert clear(64, False) == "FE220001FF"
+        assert clear(64, True) == "FE220000FF"
+        # Unsupported flags return empty string.
+        assert clear(128, False) == ""
+        assert clear(1, False) == ""
+
+        # Probe notifications read `this.status` and delegate via `this.getCommandText`.
+        status_f = {
+            "temperatureUnit": "F",
+            "probes": [
+                {
+                    "probeType": "wired",
+                    "probeIndex": 1,
+                    "temperature": 160,
+                    "setPoint": 190,
+                },
+                {
+                    "probeType": "wired",
+                    "probeIndex": 2,
+                    "temperature": 170,
+                    "setPoint": 205,
+                },
+            ],
+        }
+        assert clear(2, False, status=status_f) == "FE0502010900FF"
+        assert clear(2, True, status=status_f) == "FE0502000000FF"
+        assert clear(4, False, status=status_f) == "FE0503020005FF"
+        assert clear(4, True, status=status_f) == "FE0503000000FF"
+
+        # Celsius setpoint converts to Fahrenheit when re-sending probe target.
+        status_c = {
+            "temperatureUnit": "C",
+            "probes": [
+                {
+                    "probeType": "wired",
+                    "probeIndex": 1,
+                    "temperature": 70,
+                    "setPoint": 88,
+                },
+            ],
+        }
+        assert clear(2, False, status=status_c) == "FE0502010900FF"
+
+    # Guard against recursive `getCommandText` calls and missing slugs.
+    loop_cmd = grills_lib.Command("loop", None, 'return this.getCommandText("loop");')
+    with pytest.raises(JSRuntimeError, match="recursion limit"):
+        loop_cmd(commands={"loop": loop_cmd})
+    missing_cmd = grills_lib.Command(
+        "missing", None, 'return this.getCommandText("nope");'
+    )
+    with pytest.raises(JSRuntimeError, match="Unknown command"):
+        missing_cmd(commands={})
+
+    # Prototype property names are rejected as unknown commands, and bracket
+    # access (`this['getCommandText']`) still enters the context template.
+    proto_cmd = grills_lib.Command(
+        "proto", None, 'return this["getCommandText"]("toString");'
+    )
+    with pytest.raises(JSRuntimeError, match="Unknown command"):
+        proto_cmd(commands={})
+
+    # `_siblings` is stored outside dataclass fields so `dataclasses.asdict()`
+    # does not recurse through `ControlBoard.commands`.
+    grill = grills_lib.get_grill("PB22KAMZ")
+    as_dict = dataclasses.asdict(grill)
+    assert as_dict["name"] == "PB22KAMZ"
+    assert dataclasses.asdict(pbk.commands["clear-notification"])["slug"] == (
+        "clear-notification"
+    )
+
+
+def test_pbk_parse_device_status_and_state_projection():
+    """`PBK` (`PB22KAMZ`) parses `FE0B`/`FE0C`, projects to `StateDict`, and reports `emits`."""
+    grill = grills_lib.get_grill("PB22KAMZ")
+    board = grill.control_board
+    assert board.has_device_status_parser is True
+    assert board.converts_status_to_celsius is True
+    assert board.converts_temperatures_to_celsius is True
+
+    # `emits()` reflects PBK's live `device_status_function`.
+    for expected in (
+        "moduleIsOn",
+        "isFahrenheit",
+        "grillTemp",
+        "grillSetTemp",
+        "smokerActTemp",
+        "p1Temp",
+        "p2Temp",
+        "p1Target",
+        "p2Target",
+        "fanErr",
+        "hotErr",
+        "motorErr",
+        "noPellets",
+        "highTempErr",
+        "erL",
+        "fanState",
+        "hotState",
+        "motorState",
+        "lightState",
+        "primeState",
+    ):
+        assert board.emits(expected), f"PBK should emit {expected}"
+    for absent in (
+        "err1",
+        "err2",
+        "err3",
+        "p3Temp",
+        "p4Temp",
+        "recipeStep",
+        "recipeTime",
+    ):
+        assert not board.emits(absent), f"PBK should not emit {absent}"
+
+    fe0b = testing.status_frame(
+        grill,
+        moduleIsOn=True,
+        isFahrenheit=True,
+        grillTemp=225,
+        smokerActTemp=210,
+        p1Temp=150,
+        p2Temp=165,
+        p1Target=190,
+        p2Target=200,
+        fanErr=True,
+        hotErr=True,
+        motorErr=True,
+        noPellets=True,
+        highTempErr=True,
+        erL=True,
+        fanState=True,
+        hotState=True,
+        motorState=True,
+        lightState=True,
+        primeState=True,
+    )
+    iot = board.parse_device_status(fe0b)
+    assert iot is not None
+    assert iot["mode"] == grills_lib.IOTDeviceMode.GRILL_MODE_PELLET
+    # Commented-out probes 3 and 4 must not appear as phantom entries in Fahrenheit.
+    assert [p["probeIndex"] for p in iot["probes"]] == [1, 2]
+
+    fe0c = testing.temperatures_frame(
+        grill,
+        isFahrenheit=True,
+        grillTemp=225,
+        grillSetTemp=250,
+        smokerActTemp=210,
+        p1Temp=150,
+        p2Temp=960,
+        p1Target=190,
+        p2Target=0,
+    )
+    iot2 = board.parse_device_status(fe0c, current_status=iot)
+    assert iot2 is not None
+    state = grills_lib.iot_status_to_state_dict(iot2)
+    assert state["moduleIsOn"] is True
+    assert state["isFahrenheit"] is True
+    assert state["grillTemp"] == 225
+    assert state["grillSetTemp"] == 250
+    assert state["smokerActTemp"] == 210
+    assert state["p1Temp"] == 150
+    assert state["p1Target"] == 190
+    assert state["p2Temp"] is None
+    assert state["p2Target"] is None
+    assert state["fanErr"] is True
+    assert state["hotErr"] is True
+    assert state["motorErr"] is True
+    assert state["noPellets"] is True
+    assert state["highTempErr"] is True
+    assert state["erL"] is True
+    assert state["fanState"] is True
+    assert state["hotState"] is True
+    assert state["motorState"] is True
+    assert state["lightState"] is True
+    assert state["primeState"] is True
+
+    # Celsius mode converts all wire Fahrenheit temperatures via `convertFtoC`.
+    fe0c_c = testing.temperatures_frame(
+        grill,
+        isFahrenheit=False,
+        grillTemp=225,
+        grillSetTemp=250,
+        smokerActTemp=212,
+        p1Temp=150,
+        p1Target=190,
+    )
+    iot_c = board.parse_device_status(fe0c_c)
+    assert iot_c is not None
+    state_c = grills_lib.iot_status_to_state_dict(iot_c)
+    assert state_c["isFahrenheit"] is False
+    assert state_c["grillTemp"] == 107
+    assert state_c["grillSetTemp"] == 121
+    assert state_c["smokerActTemp"] == 100
+    assert state_c["p1Temp"] == 65
+    assert state_c["p1Target"] == 87
+
+    # OFF mode and frame length thresholds.
+    fe0b_off = testing.status_frame(grill, moduleIsOn=False)
+    iot_off = board.parse_device_status(fe0b_off)
+    assert iot_off is not None
+    assert grills_lib.iot_status_to_state_dict(iot_off)["moduleIsOn"] is False
+    assert board.parse_device_status(fe0b[:-2]) is None  # 48 bytes < 49
+    assert board.parse_device_status("FE0C" + "00" * 28) is None  # 30 bytes < 31
+    assert board.parse_device_status("FE0C" + "00" * 29) is not None  # 31 bytes OK
+
+    # STANDBY and OFF both map to `moduleIsOn = False`.
+    assert (
+        grills_lib.iot_status_to_state_dict({"mode": grills_lib.IOTDeviceMode.OFF})[
+            "moduleIsOn"
+        ]
+        is False
+    )
+    assert (
+        grills_lib.iot_status_to_state_dict({"mode": grills_lib.IOTDeviceMode.STANDBY})[
+            "moduleIsOn"
+        ]
+        is False
+    )
+    assert (
+        grills_lib.iot_status_to_state_dict(
+            {"mode": grills_lib.IOTDeviceMode.GRILL_MODE_CHARCOAL}
+        )["moduleIsOn"]
+        is True
+    )
