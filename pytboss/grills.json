@@ -404,6 +404,126 @@
       "status_function": "if (!message.startsWith(\"FE0B\")) {\r\n  return null;\r\n}\r\nconst parts = parseHexMessage(message);\r\nif (parts.length < 47) {\r\n  return null;\r\n}\r\n//const p1Target = convertTemperature(parts, 2);\r\n//const p2Target = convertTemperature(parts, 5);\r\nconst status = {\r\n /* p1Target: p1Target !== 0 && p1Target !== 960 ? p1Target : null,\r\n  p2Target: p2Target !== 0 && p2Target !== 960 ? p2Target : null,\r\n  p1Temp: convertTemperature(parts, 8),\r\n  p2Temp: convertTemperature(parts, 11),\r\n  p3Temp: convertTemperature(parts, 14),\r\n  p4Temp: convertTemperature(parts, 17),\r\n  smokerActTemp: convertTemperature(parts, 20),*/\r\n  moduleIsOn: parts[27] === 1,\r\n  err1: parts[28] === 1,\r\n  err2: parts[29] === 1,\r\n  err3: parts[30] === 1,\r\n  highTempErr: parts[31] === 1,\r\n  fanErr: parts[32] === 1,\r\n  hotErr: parts[33] === 1,\r\n  motorErr: parts[34] === 1,\r\n  noPellets: parts[35] === 1,\r\n  erL: parts[36] === 1,\r\n  fanState: parts[37] === 1,\r\n  hotState: parts[38] === 1,\r\n  motorState: parts[39] === 1,\r\n  lightState: parts[40] === 1,\r\n  primeState: parts[41] === 1,\r\n // isFahrenheit: parts[42] === 1,\r\n  recipeStep: parts[43],\r\n  recipeTime: parts[44] * 3600 + parts[45] * 60 + parts[46],\r\n};\r\n/*\r\nswitch (parts[26]) {\r\n  case 1:\r\n    status.grillSetTemp = convertTemperature(parts, 23);\r\n    break;\r\n  case 2:\r\n    status.grillTemp = convertTemperature(parts, 23);\r\n    break;\r\n}\r\nif (!status.isFahrenheit) {\r\n  const ftoc = function (temp) {\r\n    if ((typeof temp === \"undefined\") || (temp === 960)) {\r\n      return temp;\r\n    }\r\n    return Math.floor((temp - 32) / 1.8);\r\n  };\r\n  status.p1Temp = ftoc(status.p1Temp);\r\n  status.p2Temp = ftoc(status.p2Temp);\r\n  status.p3Temp = ftoc(status.p3Temp);\r\n  status.grillSetTemp = ftoc(status.grillSetTemp);\r\n  status.grillTemp = ftoc(status.grillTemp);\r\n  status.p1Target =  ftoc(status.p1Target);\r\n  status.p2Target =  ftoc(status.p2Target);\r\n}*/\r\n\r\nreturn status;",
       "temperature_function": "if (!message.startsWith(\"FE0C\")) {\r\n  return null;\r\n}\r\nconst parts = parseHexMessage(message);\r\nif (parts.length < 30) {\r\n  return null;\r\n}\r\nconst p1Target = convertTemperature(parts, 2);\r\nconst p2Target = convertTemperature(parts, 5);\r\nconst  status = {\r\n  p1Target: p1Target !== 0 && p1Target !== 960 ? p1Target : null,\r\n  p2Target: p2Target !== 0 && p2Target !== 960 ? p2Target : null,\r\n  p1Temp: convertTemperature(parts, 8),\r\n  p2Temp: convertTemperature(parts, 11),\r\n  p3Temp: convertTemperature(parts, 14),\r\n  p4Temp: convertTemperature(parts, 17),\r\n  grillSetTemp: convertTemperature(parts, 23),\r\n  grillTemp: convertTemperature(parts, 26),\r\n  smokerActTemp: convertTemperature(parts, 20),\r\n  isFahrenheit: parts[29] === 1,\r\n};\r\n\r\nif (!status.isFahrenheit) {\r\n  const ftoc = function (temp) {\r\n    if ((typeof temp === \"undefined\") || (temp === 960)) {\r\n      return temp;\r\n    }\r\n    return Math.floor((temp - 32) / 1.8);\r\n  };\r\n  status.p1Temp = ftoc(status.p1Temp);\r\n  status.p2Temp = ftoc(status.p2Temp);\r\n  status.p3Temp = ftoc(status.p3Temp);\r\n  status.grillSetTemp = ftoc(status.grillSetTemp);\r\n  status.grillTemp = ftoc(status.grillTemp);\r\n  status.p1Target =  ftoc(status.p1Target);\r\n  status.p2Target =  ftoc(status.p2Target);\r\n}\r\n\r\nreturn status;"
     },
+    "PBE2": {
+      "control_board_commands": [
+        {
+          "hexadecimal": "FE0B01FF",
+          "slug": "get-status"
+        },
+        {
+          "hexadecimal": "FE0C01FF",
+          "slug": "get-temperatures"
+        },
+        {
+          "hexadecimal": "FE0902FF",
+          "slug": "set-celsius"
+        },
+        {
+          "hexadecimal": "FE0901FF",
+          "slug": "set-fahrenheit"
+        },
+        {
+          "function": "let temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; let _hundreds = Math.floor(temp/100); let _tens = Math.floor((temp % 100) / 10); let _ones = Math.floor(temp % 10); return 'FE0502'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-1-temperature"
+        },
+        {
+          "function": "let temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; let _hundreds = Math.floor(temp/100); let _tens = Math.floor((temp % 100) / 10); let _ones = Math.floor(temp % 10); return 'FE0501'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-temperature"
+        },
+        {
+          "hexadecimal": "FE0200FF",
+          "slug": "turn-light-off"
+        },
+        {
+          "hexadecimal": "FE0201FF",
+          "slug": "turn-light-on"
+        },
+        {
+          "hexadecimal": "FE0102FF",
+          "slug": "turn-off"
+        },
+        {
+          "function": "let temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; let _hundreds = Math.floor(temp/100); let _tens = Math.floor((temp % 100) / 10); let _ones = Math.floor(temp % 10); return 'FE0503'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-2-temperature"
+        },
+        {
+          "function": "let speed = Math.max(0, Math.min(100, Math.round(arguments[0])));\r\nif (speed <= 0)  {\r\nreturn 'FE2100FF';\r\n}\r\nif (speed <= 25)   {\r\nreturn 'FE2101FF';\r\n}\r\nif (speed <= 50)   {\r\nreturn 'FE2102FF';\r\n}\r\nif (speed <= 75)   {\r\nreturn 'FE2103FF';\r\n}\r\nreturn 'FE2104FF';",
+          "slug": "set-fan-speed"
+        }
+      ],
+      "device_status_bytecode": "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",
+      "device_status_function": null,
+      "name": "PBE2",
+      "platform_id": 8,
+      "status_function": null,
+      "temperature_function": null
+    },
+    "PBF": {
+      "control_board_commands": [
+        {
+          "hexadecimal": "FE0B01FF",
+          "slug": "get-status"
+        },
+        {
+          "hexadecimal": "FE0C01FF",
+          "slug": "get-temperatures"
+        },
+        {
+          "hexadecimal": "FE0902FF",
+          "slug": "set-celsius"
+        },
+        {
+          "hexadecimal": "FE0901FF",
+          "slug": "set-fahrenheit"
+        },
+        {
+          "function": "//set-probe-1-temperature\r\nlet temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; \r\nlet _hundreds = Math.floor(temp/100); \r\nlet _tens = Math.floor((temp % 100) / 10);\r\nlet _ones = Math.floor(temp % 10); \r\nreturn 'FE0502'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-1-temperature"
+        },
+        {
+          "function": "let temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; let _hundreds = Math.floor(temp/100); let _tens = Math.floor((temp % 100) / 10); let _ones = Math.floor(temp % 10); return 'FE0501'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-temperature"
+        },
+        {
+          "hexadecimal": "FE0200FF",
+          "slug": "turn-light-off"
+        },
+        {
+          "hexadecimal": "FE0201FF",
+          "slug": "turn-light-on"
+        },
+        {
+          "hexadecimal": "FE0102FF",
+          "slug": "turn-off"
+        },
+        {
+          "function": "//set-probe-1-temperature\r\nlet temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; \r\nlet _hundreds = Math.floor(temp/100); \r\nlet _tens = Math.floor((temp % 100) / 10);\r\nlet _ones = Math.floor(temp % 10); \r\nreturn 'FE0503'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-2-temperature"
+        },
+        {
+          "function": "let speed = Math.max(0, Math.min(100, Math.round(arguments[0])));\r\nreturn 'FE21'+ formatHex(speed) + 'FF';",
+          "slug": "set-fan-speed"
+        },
+        {
+          "function": "let notification = arguments[0];\r\nlet reset = arguments[1];\r\nconst status = this.status;\r\n\r\nlet probe = null;\r\nlet isFahrenheit = status.temperatureUnit == \"F\";\r\n\r\nswitch (notification) {\r\n  case status.Notifications.probe1TemperatureReached:\r\n    probe = status.getProbe(1);\r\n    if (!reset && probe != null && probe.setPoint != null) {\r\n      return this.getCommandText(\r\n        \"set-probe-1-temperature\",\r\n        probe.setPoint,\r\n        isFahrenheit,\r\n      );\r\n    }\r\n    return this.getCommandText(\r\n        \"set-probe-1-temperature\",\r\n        0,\r\n        true,\r\n      );\r\n  case status.Notifications.probe2TemperatureReached:\r\n    probe = status.getProbe(2);\r\n    if (!reset && probe != null && probe.setPoint != null) {\r\n      return this.getCommandText(\r\n        \"set-probe-2-temperature\",\r\n        probe.setPoint,\r\n        isFahrenheit,\r\n      );\r\n    }\r\n    return this.getCommandText(\r\n        \"set-probe-2-temperature\",\r\n        0,\r\n        true,\r\n      );\r\n  case status.Notifications.highTemperatureAlert:\r\n    return \"FE2201\" + (reset ? \"00\" : \"01\") + \"FF\";\r\n\r\n  case status.Notifications.lowTemperatureAlert:\r\n    return \"FE2200\" + (reset ? \"00\" : \"01\") + \"FF\";\r\n}\r\n\r\nreturn \"\";",
+          "slug": "clear-notification"
+        },
+        {
+          "function": "//set-probe-1-temperature\r\nlet temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; \r\nlet _hundreds = Math.floor(temp/100); \r\nlet _tens = Math.floor((temp % 100) / 10);\r\nlet _ones = Math.floor(temp % 10); \r\nreturn 'FE0504'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-3-temperature"
+        },
+        {
+          "function": "//set-probe-1-temperature\r\nlet temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; \r\nlet _hundreds = Math.floor(temp/100); \r\nlet _tens = Math.floor((temp % 100) / 10);\r\nlet _ones = Math.floor(temp % 10); \r\nreturn 'FE0505'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-4-temperature"
+        }
+      ],
+      "device_status_bytecode": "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",
+      "device_status_function": null,
+      "name": "PBF",
+      "platform_id": 9,
+      "status_function": null,
+      "temperature_function": null
+    },
     "PBG": {
       "control_board_commands": [
         {
@@ -453,6 +573,126 @@
       "platform_id": 5,
       "status_function": "if (!message.startsWith(\"FE0B\")) {\r\n  return null;\r\n}\r\nconst parts = parseHexMessage(message);\r\nif (parts < 44) {\r\n  return null;\r\n}\r\nconst status = {\r\n  /*p1Target: convertTemperature(parts, 2),\r\n  p1Temp: convertTemperature(parts, 5),\r\n  p2Temp: convertTemperature(parts, 8),\r\n  p3Temp: convertTemperature(parts, 11),\r\n  p4Temp: convertTemperature(parts, 14),\r\n  smokerActTemp: convertTemperature(parts, 17),*/\r\n  moduleIsOn: parts[24] === 1,\r\n  err1: parts[25] === 1,\r\n  err2: parts[26] === 1,\r\n  err3: parts[27] === 1,\r\n  highTempErr: parts[28] === 1,\r\n  fanErr: parts[29] === 1,\r\n  hotErr: parts[30] === 1,\r\n  motorErr: parts[31] === 1,\r\n  noPellets: parts[32] === 1,\r\n  erL: parts[33] === 1,\r\n  fanState: parts[34] === 1,\r\n  hotState: parts[35] === 1,\r\n  motorState: parts[36] === 1,\r\n  lightState: parts[37] === 1,\r\n  primeState: parts[38] === 1,\r\n//  isFahrenheit: parts[39] === 1,\r\n  recipeStep: parts[40],\r\n  recipeTime: parts[41] * 3600 + parts[42] * 60 + parts[43],\r\n};\r\n/*switch (parts[23]) {\r\n  case 1:\r\n    status.grillSetTemp = convertTemperature(parts, 20);\r\n    break;\r\n  case 2:\r\n    status.grillTemp = convertTemperature(parts, 20);\r\n    break;\r\n}*/\r\nreturn status;",
       "temperature_function": "if (!message.startsWith(\"FE0C\")) {\r\n  return null;\r\n}\r\nconst parts = parseHexMessage(message);\r\nif (parts < 27) {\r\n  return null;\r\n}\r\nreturn {\r\n  /*p1Target: convertTemperature(parts, 2),*/\r\n  p1Temp: convertTemperature(parts, 5),\r\n  p2Temp: convertTemperature(parts, 8),\r\n  p3Temp: convertTemperature(parts, 11),\r\n  p4Temp: convertTemperature(parts, 14),\r\n  grillSetTemp: convertTemperature(parts, 20),\r\n  grillTemp: convertTemperature(parts, 23),\r\n  smokerActTemp: convertTemperature(parts, 17),\r\n  isFahrenheit: parts[26] === 1,\r\n};"
+    },
+    "PBH": {
+      "control_board_commands": [
+        {
+          "hexadecimal": "FE0B01FF",
+          "slug": "get-status"
+        },
+        {
+          "hexadecimal": "FE0C01FF",
+          "slug": "get-temperatures"
+        },
+        {
+          "hexadecimal": "FE0902FF",
+          "slug": "set-celsius"
+        },
+        {
+          "hexadecimal": "FE0901FF",
+          "slug": "set-fahrenheit"
+        },
+        {
+          "function": "let temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; let _hundreds = Math.floor(temp/100); let _tens = Math.floor((temp % 100) / 10); let _ones = Math.floor(temp % 10); return 'FE0502'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-1-temperature"
+        },
+        {
+          "function": "let temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; let _hundreds = Math.floor(temp/100); let _tens = Math.floor((temp % 100) / 10); let _ones = Math.floor(temp % 10); return 'FE0501'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-temperature"
+        },
+        {
+          "hexadecimal": "FE0200FF",
+          "slug": "turn-light-off"
+        },
+        {
+          "hexadecimal": "FE0201FF",
+          "slug": "turn-light-on"
+        },
+        {
+          "hexadecimal": "FE0102FF",
+          "slug": "turn-off"
+        },
+        {
+          "function": "let temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; let _hundreds = Math.floor(temp/100); let _tens = Math.floor((temp % 100) / 10); let _ones = Math.floor(temp % 10); return 'FE0503'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-2-temperature"
+        },
+        {
+          "function": "let speed = Math.max(0, Math.min(100, Math.round(arguments[0])));\r\nif (speed <= 0)  {\r\nreturn 'FE2100FF';\r\n}\r\nif (speed <= 25)   {\r\nreturn 'FE2101FF';\r\n}\r\nif (speed <= 50)   {\r\nreturn 'FE2102FF';\r\n}\r\nif (speed <= 75)   {\r\nreturn 'FE2103FF';\r\n}\r\nreturn 'FE2104FF';",
+          "slug": "set-fan-speed"
+        }
+      ],
+      "device_status_bytecode": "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",
+      "device_status_function": null,
+      "name": "PBH",
+      "platform_id": 8,
+      "status_function": null,
+      "temperature_function": null
+    },
+    "PBK": {
+      "control_board_commands": [
+        {
+          "hexadecimal": "FE0B01FF",
+          "slug": "get-status"
+        },
+        {
+          "hexadecimal": "FE0C01FF",
+          "slug": "get-temperatures"
+        },
+        {
+          "hexadecimal": "FE0902FF",
+          "slug": "set-celsius"
+        },
+        {
+          "hexadecimal": "FE0901FF",
+          "slug": "set-fahrenheit"
+        },
+        {
+          "function": "//set-probe-1-temperature\r\nlet temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; \r\nlet _hundreds = Math.floor(temp/100); \r\nlet _tens = Math.floor((temp % 100) / 10);\r\nlet _ones = Math.floor(temp % 10); \r\nreturn 'FE0502'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-1-temperature"
+        },
+        {
+          "function": "let temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; let _hundreds = Math.floor(temp/100); let _tens = Math.floor((temp % 100) / 10); let _ones = Math.floor(temp % 10); return 'FE0501'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-temperature"
+        },
+        {
+          "hexadecimal": "FE0200FF",
+          "slug": "turn-light-off"
+        },
+        {
+          "hexadecimal": "FE0201FF",
+          "slug": "turn-light-on"
+        },
+        {
+          "hexadecimal": "FE0102FF",
+          "slug": "turn-off"
+        },
+        {
+          "function": "//set-probe-1-temperature\r\nlet temp = arguments[1] === false ? Math.round(((arguments[0] * 1.8)+ 32)/5) * 5 : arguments[0]; \r\nlet _hundreds = Math.floor(temp/100); \r\nlet _tens = Math.floor((temp % 100) / 10);\r\nlet _ones = Math.floor(temp % 10); \r\nreturn 'FE0503'+formatHex(_hundreds)+formatHex(_tens)+formatHex(_ones) + 'FF';",
+          "slug": "set-probe-2-temperature"
+        },
+        {
+          "function": "let speed = Math.max(0, Math.min(100, Math.round(arguments[0])));\r\nreturn 'FE21'+ formatHex(speed) + 'FF';",
+          "slug": "set-fan-speed"
+        },
+        {
+          "function": "let notification = arguments[0];\r\nlet reset = arguments[1];\r\nconst status = this.status;\r\n\r\nlet probe = null;\r\nlet isFahrenheit = status.temperatureUnit == \"F\";\r\n\r\nswitch (notification) {\r\n  case status.Notifications.probe1TemperatureReached:\r\n    probe = status.getProbe(1);\r\n    if (!reset && probe != null && probe.setPoint != null) {\r\n      return this.getCommandText(\r\n        \"set-probe-1-temperature\",\r\n        probe.setPoint,\r\n        isFahrenheit,\r\n      );\r\n    }\r\n    return this.getCommandText(\r\n        \"set-probe-1-temperature\",\r\n        0,\r\n        true,\r\n      );\r\n  case status.Notifications.probe2TemperatureReached:\r\n    probe = status.getProbe(2);\r\n    if (!reset && probe != null && probe.setPoint != null) {\r\n      return this.getCommandText(\r\n        \"set-probe-2-temperature\",\r\n        probe.setPoint,\r\n        isFahrenheit,\r\n      );\r\n    }\r\n    return this.getCommandText(\r\n        \"set-probe-2-temperature\",\r\n        0,\r\n        true,\r\n      );\r\n  case status.Notifications.highTemperatureAlert:\r\n    return \"FE2201\" + (reset ? \"00\" : \"01\") + \"FF\";\r\n\r\n  case status.Notifications.lowTemperatureAlert:\r\n    return \"FE2200\" + (reset ? \"00\" : \"01\") + \"FF\";\r\n}\r\n\r\nreturn \"\";",
+          "slug": "clear-notification"
+        },
+        {
+          "function": "//set-low-temp-alert\r\nif (arguments[0] == 0) {\r\n    return \"FE220000FF\";\r\n}\r\nlet temp =\r\n  arguments[1] === false\r\n    ? Math.round((arguments[0] * 1.8 + 32) / 5) * 5\r\n    : arguments[0];\r\nlet highByte = parseInt(temp) >> 8;\r\nlet lowByte = parseInt(temp) & 0xff;\r\nreturn \"FE2202\" + formatHex(highByte) + formatHex(lowByte) + \"FF\";",
+          "slug": "set-low-temp-alert"
+        },
+        {
+          "function": "//high-low-temp-alert\r\nif (arguments[0] == 0) {\r\n    return \"FE220100FF\";\r\n}\r\n\r\nlet temp =\r\n  arguments[1] === false\r\n    ? Math.round((arguments[0] * 1.8 + 32) / 5) * 5\r\n    : arguments[0];\r\nlet highByte = parseInt(temp) >> 8;\r\nlet lowByte = parseInt(temp) & 0xff;\r\nreturn \"FE2203\" + formatHex(highByte) + formatHex(lowByte) + \"FF\";",
+          "slug": "set-high-temp-alert"
+        }
+      ],
+      "device_status_bytecode": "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",
+      "device_status_function": "if (!parser.startsWith(\"FE0B\") && !parser.startsWith(\"FE0C\")) {\r\n  return false;\r\n}\r\nconst temp = parser.startsWith(\"FE0C\");\r\nconst length = parser.parseHex();\r\nif (length < (temp ? 31 : 49)) {\r\n  return false;\r\n}\r\nparser.setPosition(2);\r\n\r\nconst data = {};\r\n\r\nconst validValue = function (val) {\r\n  return (val ?? 960) < 960 ? val : null;\r\n};\r\nconst validSetPoint = function (val) { \r\n  return val == 0 ? null : validValue(val); \r\n}\r\n\r\n\r\ndata.p1Target = validSetPoint(parser.getTemperature());\r\ndata.p2Target = validSetPoint(parser.getTemperature());\r\ndata.p1Temp = validValue(parser.getTemperature());\r\ndata.p2Temp = validValue(parser.getTemperature());\r\nstatus.setNotification(\r\n  status.Notifications.probe1TemperatureReached,\r\n  parser.getByte() == 0x01,\r\n);\r\nstatus.setNotification(\r\n  status.Notifications.probe2TemperatureReached,\r\n  parser.getByte() == 0x01,\r\n);\r\nstatus.setNotification(\r\n  status.Notifications.highTemperatureAlert,\r\n  parser.getByte() == 0x01,\r\n);\r\n\r\nstatus.setNotification(\r\n  status.Notifications.lowTemperatureAlert,\r\n  parser.getByte() == 0x01,\r\n);\r\n\r\ndata.reserved = parser.getByte();\r\ndata.reserved = parser.getByte();\r\n//data.p3Temp = parser.getTemperature();\r\n//data.p4Temp = parser.getTemperature();\r\ndata.smokeActTemp = validValue(parser.getTemperature());\r\ndata.grillSetTemp = temp ? validValue(parser.getTemperature()) : null;\r\ndata.currGrillTemp = validValue(parser.getTemperature());\r\n\r\nif (!temp) {\r\n  data.grillActTempFlag = parser.getByte();\r\n  data.grillPowerStatus = parser.getByte(); //grill on/off\r\n  data.grillMode = parser.getByte();\r\n\r\n  switch (data.grillPowerStatus) {\r\n    case 1: // 1 ON\r\n      status.setState(status.States.autoIgnitionState, false);\r\n      status.setState(status.States.pelletShutdownState, false);\r\n      switch (data.grillMode) {\r\n        case 0:\r\n          status.mode = status.Modes.STANDBY;\r\n          break;\r\n        case 1:\r\n          status.mode = status.Modes.GRILL_MODE_PELLET;\r\n          break;\r\n        case 2:\r\n          status.mode = status.Modes.GRILL_MODE_CHARCOAL;\r\n          status.setState(status.States.autoIgnitionState, true);\r\n          break;\r\n        case 3:\r\n          status.mode = status.Modes.GRILL_MODE_CHARCOAL;\r\n          status.setState(status.States.pelletShutdownState, true);\r\n          break;\r\n        case 4:\r\n          status.mode = status.Modes.GRILL_MODE_CHARCOAL;\r\n          break;\r\n        default:\r\n          status.mode = status.Modes.STANDBY;\r\n          break;\r\n      }\r\n      break;\r\n    case 3: // shutting down:\r\n    case 2: // Off\r\n    default:\r\n      status.mode = status.Modes.OFF;\r\n      break;\r\n  }\r\n\r\n  status.fanSpeed = parser.getByte();\r\n  status.smokeLevel = parser.getByte();\r\n\r\n  //data.erH = parser.getByte();\r\n  status.setError(status.Errors.erH, parser.getByte());\r\n  //data.fanErr = parser.getByte();\r\n  status.setError(status.Errors.fanErr, parser.getByte());\r\n\r\n  //data.igErr = parser.getByte();\r\n  status.setError(status.Errors.hotErr, parser.getByte());\r\n  //data.motErr = parser.getByte();\r\n  status.setError(status.Errors.motErr, parser.getByte());\r\n\r\n  //data.noPellet = parser.getByte();\r\n  status.setError(status.Errors.noPellets, parser.getByte());\r\n  //data.erL = parser.getByte();\r\n  status.setError(status.Errors.erL, parser.getByte());\r\n\r\n  //data.fanStatus = parser.getByte();\r\n  status.setState(status.States.fanState, parser.getByte());\r\n\r\n  //data.igStatus = parser.getByte();\r\n  status.setState(status.States.hotState, parser.getByte());\r\n\r\n  //data.motStatus = parser.getByte();\r\n  status.setState(status.States.motorState, parser.getByte());\r\n\r\n  //data.light = parser.getByte();\r\n  status.setState(status.States.lightState, parser.getByte());\r\n\r\n  //data.primeState = parser.getByte();\r\n  status.setState(status.States.primeState, parser.getByte());\r\n  status.setState(status.States.smokeState, parser.getByte());\r\n}\r\nstatus.temperatureUnit = parser.getByte() == 0x01 ? \"F\" : \"C\";\r\nif (!temp) {\r\n  data.recipe = parser.getByte();\r\n  data.recipeTime =\r\n    parser.getByte() * 3600 + parser.getByte() * 60 + parser.getByte();\r\n}\r\nif (temp) {\r\n  data.lowTempAlert = parser.getTemperature();\r\n  data.highTempAlert = parser.getTemperature();\r\n  data.lowTempAlert = data.lowTempAlert === 0 ? null : data.lowTempAlert;\r\n  data.highTempAlert = data.highTempAlert === 0 ? null : data.highTempAlert;\r\n}\r\n\r\n// If unit is in Celsius, convert the data from Fahrenheit\r\nif (status.temperatureUnit === \"C\") {\r\n  data.p1Target = parser.convertFtoC(data.p1Target);\r\n  data.p2Target = parser.convertFtoC(data.p2Target);\r\n  data.p1Temp = parser.convertFtoC(data.p1Temp);\r\n  data.p2Temp = parser.convertFtoC(data.p2Temp);\r\n  data.p3Temp = parser.convertFtoC(data.p3Temp);\r\n  data.p4Temp = parser.convertFtoC(data.p4Temp);\r\n  data.smokeActTemp = parser.convertFtoC(data.smokeActTemp);\r\n  data.grillSetTemp = parser.convertFtoC(data.grillSetTemp);\r\n  data.currGrillTemp = parser.convertFtoC(data.currGrillTemp);\r\n  data.lowTempAlert = parser.convertFtoC(data.lowTempAlert);\r\n  data.highTempAlert = parser.convertFtoC(data.highTempAlert);\r\n}\r\n\r\n//setup probes\r\nstatus.setWiredProbe(1, data.p1Temp, data.p1Target);\r\n\r\nstatus.setWiredProbe(2, data.p2Temp, data.p2Target);\r\n\r\nstatus.setWiredProbe(3, data.p3Temp, null);\r\nstatus.setWiredProbe(4, data.p4Temp, null);\r\n\r\n//set temperatures\r\nstatus.grillTemp.temperature = data.currGrillTemp;\r\nif (data.grillSetTemp != null) {\r\n  status.grillTemp.setPoint = data.grillSetTemp;\r\n}\r\nif (data.smokeActTemp != null) {\r\n  status.smokeTemp = { temperature: data.smokeActTemp };\r\n} \r\nif (temp) {\r\n status.setTempAlert('high-temperature', data.highTempAlert);\r\n status.setTempAlert('low-temperature', data.lowTempAlert);\r\n}\r\n//console.log(\"Mode: \", data.grillMode);\r\n//console.log(\"fan-speed: \", status.fanSpeed);\r\n//console.log(\"smoke-level: \", status.smokeLevel);\r\n\r\nreturn true;",
+      "name": "PBK",
+      "platform_id": 9,
+      "status_function": null,
+      "temperature_function": null
     },
     "PBL": {
       "control_board_commands": [
@@ -1226,6 +1466,27 @@
       "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
     },
+    "PB0820SPW": {
+      "category": null,
+      "celsius_temp_increment": null,
+      "control_board": "PBC2",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 0,
+      "has_recipe_functionality": 0,
+      "image_url": "hthttps://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PB820SPW.png",
+      "lights": 0,
+      "max_temp": "500",
+      "meat_probes": 2,
+      "min_temp": "180",
+      "name": "PB0820SPW",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
+    },
     "PB1000D3": {
       "category": null,
       "celsius_temp_increment": null,
@@ -1600,6 +1861,27 @@
       "meat_probes": 2,
       "min_temp": "180",
       "name": "PB1020DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
+    },
+    "PB1020HD": {
+      "category": null,
+      "celsius_temp_increment": null,
+      "control_board": "PBL3",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 1,
+      "has_recipe_functionality": 0,
+      "image_url": "https://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PB1020HD.1.png",
+      "lights": 0,
+      "max_temp": "500",
+      "meat_probes": 2,
+      "min_temp": "180",
+      "name": "PB1020HD",
       "smoke_mode_temps": null,
       "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
@@ -2213,6 +2495,48 @@
       "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
+    "PB1300CS3": {
+      "category": null,
+      "celsius_temp_increment": null,
+      "control_board": "PBH",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 0,
+      "has_recipe_functionality": 1,
+      "image_url": "https://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PB1300CS3.1.png",
+      "lights": 0,
+      "max_temp": "500",
+      "meat_probes": 2,
+      "min_temp": "180",
+      "name": "PB1300CS3",
+      "smoke_mode_temps": "180/200/225/250/275/300",
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
+    },
+    "PB1300CST3": {
+      "category": "grill",
+      "celsius_temp_increment": null,
+      "control_board": "PBE2",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 0,
+      "fan_mode_speed_step": 24,
+      "has_fc_functionality": 0,
+      "has_mpc": 0,
+      "has_recipe_functionality": 0,
+      "image_url": "https://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PB1300CST3.1.png",
+      "lights": 0,
+      "max_temp": "500",
+      "meat_probes": 2,
+      "min_temp": "150",
+      "name": "PB1300CST3",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
+    },
     "PB1300M": {
       "category": null,
       "celsius_temp_increment": null,
@@ -2233,6 +2557,27 @@
       "smoke_mode_temps": null,
       "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
+    },
+    "PB1300MR": {
+      "category": "grill",
+      "celsius_temp_increment": null,
+      "control_board": "PBF",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 0,
+      "has_recipe_functionality": 1,
+      "image_url": "https://dansons-mobile.s3.us-east-1.amazonaws.com/grill-images/PB1300MR.1.png",
+      "lights": 0,
+      "max_temp": "600",
+      "meat_probes": 4,
+      "min_temp": "150",
+      "name": "PB1300MR",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500/505/510/515/520/525/530/535/540/545/550/555/560/565/570/575/580/585/590/595/600"
     },
     "PB1300PS4": {
       "category": null,
@@ -2717,6 +3062,27 @@
       "smoke_mode_temps_celsius": null,
       "temp_increment": "160/180/200/225/250/275/300/325/350/375/400/425/450/500"
     },
+    "PB22KAMZ": {
+      "category": "grill",
+      "celsius_temp_increment": null,
+      "control_board": "PBK",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 0,
+      "has_recipe_functionality": 0,
+      "image_url": "https://dansons-users-manuals.s3.us-west-2.amazonaws.com/pit-boss/charcoal-grills/general-charcoal-grills/PB22KAMZ/PB22KAMZ.1.png",
+      "lights": 0,
+      "max_temp": "500",
+      "meat_probes": 2,
+      "min_temp": "150",
+      "name": "PB22KAMZ",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
+    },
     "PB340": {
       "category": null,
       "celsius_temp_increment": null,
@@ -2989,6 +3355,27 @@
       "smoke_mode_temps": null,
       "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
+    },
+    "PB700HD": {
+      "category": null,
+      "celsius_temp_increment": null,
+      "control_board": "PBL3",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 1,
+      "has_recipe_functionality": 0,
+      "image_url": "https://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PB700HD.1.png",
+      "lights": 0,
+      "max_temp": "500",
+      "meat_probes": 2,
+      "min_temp": "180",
+      "name": "PB700HD",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB700NC1": {
       "category": null,
@@ -3515,6 +3902,27 @@
       "smoke_mode_temps_celsius": null,
       "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
+    "PB850DX (Copy)": {
+      "category": null,
+      "celsius_temp_increment": null,
+      "control_board": "PBL3",
+      "enabled": false,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 1,
+      "has_recipe_functionality": 0,
+      "image_url": "https://dansons-mobile.s3.us-east-1.amazonaws.com/grill-images/PB850DX.png",
+      "lights": 0,
+      "max_temp": "500",
+      "meat_probes": 2,
+      "min_temp": "180",
+      "name": "PB850DX (Copy)",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
+    },
     "PB850DX (PBL2)": {
       "category": "grill",
       "celsius_temp_increment": null,
@@ -3556,6 +3964,27 @@
       "smoke_mode_temps": null,
       "smoke_mode_temps_celsius": null,
       "temp_increment": "180/200/225/250/300/350/400/450/475/500"
+    },
+    "PB850HD": {
+      "category": null,
+      "celsius_temp_increment": null,
+      "control_board": "PBL3",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 1,
+      "has_recipe_functionality": 0,
+      "image_url": "https://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PB850HD.1.png",
+      "lights": 0,
+      "max_temp": "500",
+      "meat_probes": 2,
+      "min_temp": "180",
+      "name": "PB850HD",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420/425/430/435/440/445/450/455/460/465/470/475/480/485/490/495/500"
     },
     "PB850M": {
       "category": null,
@@ -3767,6 +4196,27 @@
       "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
+    "PBV42DS": {
+      "category": null,
+      "celsius_temp_increment": "40/45/50/55/60/65/70/75/80/85/90/95/100/105/110/115/120/125/130/135/140/145/150",
+      "control_board": "PBVA",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 0,
+      "has_recipe_functionality": 0,
+      "image_url": "https://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PBV42DS_DTC.png",
+      "lights": 0,
+      "max_temp": "320",
+      "meat_probes": 2,
+      "min_temp": "100",
+      "name": "PBV42DS",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "100/105/110/115/120/125/130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300"
+    },
     "PBV4DX": {
       "category": null,
       "celsius_temp_increment": null,
@@ -3784,6 +4234,27 @@
       "meat_probes": 2,
       "min_temp": "130",
       "name": "PBV4DX",
+      "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
+    },
+    "PBV4HD": {
+      "category": null,
+      "celsius_temp_increment": null,
+      "control_board": "PBL3",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 1,
+      "has_recipe_functionality": 0,
+      "image_url": "https://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PBV4HD.1.png",
+      "lights": 0,
+      "max_temp": "420",
+      "meat_probes": 2,
+      "min_temp": "130",
+      "name": "PBV4HD",
       "smoke_mode_temps": null,
       "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
@@ -3890,6 +4361,27 @@
       "min_temp": "130",
       "name": "PBV5P2",
       "smoke_mode_temps": null,
+      "smoke_mode_temps_celsius": null,
+      "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
+    },
+    "PBV5P3": {
+      "category": null,
+      "celsius_temp_increment": null,
+      "control_board": "PBH",
+      "enabled": true,
+      "fan_mode_max_speed": 100,
+      "fan_mode_min_speed": 20,
+      "fan_mode_speed_step": 1,
+      "has_fc_functionality": 1,
+      "has_mpc": 0,
+      "has_recipe_functionality": 1,
+      "image_url": "https://dansons-mobile.s3.dualstack.us-east-1.amazonaws.com/grill-images/PBV5P3.1.png",
+      "lights": 0,
+      "max_temp": "420",
+      "meat_probes": 2,
+      "min_temp": "130",
+      "name": "PBV5P3",
+      "smoke_mode_temps": "130/150/175/200/225/250/275/300",
       "smoke_mode_temps_celsius": null,
       "temp_increment": "130/135/140/145/150/155/160/165/170/175/180/185/190/195/200/205/210/215/220/225/230/235/240/245/250/255/260/265/270/275/280/285/290/295/300/305/310/315/320/325/330/335/340/345/350/355/360/365/370/375/380/385/390/395/400/405/410/415/420"
     },
