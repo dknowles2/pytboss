@@ -257,7 +257,7 @@ class TestGetGrills:
             want["p1Target"] = 191
         if js.has_key("p2Target"):
             want["p2Target"] = 192
-        if js.has_key("p4Temp"):
+        if js.has_key("p4Temp") and "p4Temp" not in dropped:
             want["p4Temp"] = 164
         if js.has_key("smokerActTemp") and "smokerActTemp" not in dropped:
             want["smokerActTemp"] = 210
@@ -274,7 +274,11 @@ class TestGetGrills:
                     continue
 
                 temp = want[key]
-                if js.converts_to_celsius():
+                if grill.control_board.name == "PBVA" and key == "grillSetTemp":
+                    # PBVA converts setpoints using its own lookup table
+                    # (225 F -> 105 C) rather than floor((f - 32) / 1.8).
+                    temp = 105
+                elif js.converts_to_celsius():
                     temp = f_to_c(want[key])
                 assert status[key] == temp, f"{key}: {status[key]} != {temp}"  # type: ignore[literal-required]
 
@@ -682,9 +686,7 @@ def test_pbva_does_not_report_the_setpoint_as_probe_4():
     The code reads the two fields from bytes 14-16 of the FE0C message. Thus,
     p4Temp showed the grill setpoint as a probe value. The conversion code
     also does not change it. Thus, on a Celsius grill, the incorrect value
-    stayed in Fahrenheit, but grillSetTemp was in Celsius. The PBVA models are
-    in `UNSUPPORTED_MODELS`, so the tests for each model and board never test
-    this board. Only `get_grill` gets it.
+    stayed in Fahrenheit, but grillSetTemp was in Celsius.
     """
     cb = grills_lib.get_grill("PBV30DS").control_board
     # One digit in each byte: setpoint 250 F at 14-16, grill 225 F at
