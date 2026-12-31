@@ -25,6 +25,19 @@ def no_sleep():
         yield sleep
 
 
+def catalog_response(ids: list[int]) -> MagicMock:
+    """A response from GET /grills with the given grill IDs."""
+    resp = MagicMock()
+    resp.raise_for_status.return_value = None
+    resp.json = AsyncMock(
+        return_value={
+            "status": "success",
+            "data": {"grills": [{"id": i} for i in ids]},
+        }
+    )
+    return resp
+
+
 def grill_response(name: str = "PB1000SP1") -> MagicMock:
     """A response with the data for one grill."""
     resp = MagicMock()
@@ -174,6 +187,61 @@ async def test_server_error_is_retried_then_skipped():
     assert session.get.await_count == 3
 
 
+async def test_server_error_not_retried_when_disabled():
+    api, session = make_api(error_response(500))
+    with logins("token-0"):
+        await api.login()
+        assert await api.get_grill_details(1, retry_server_errors=False) == {}
+    assert api.last_status == 500
+    assert session.get.await_count == 1
+
+
+async def test_401_still_retries_when_server_error_retry_disabled():
+    api, session = make_api(error_response(401), grill_response())
+    with logins("token-0", "token-1") as login:
+        await api.login()
+        assert await api.get_grill_details(1, retry_server_errors=False) == {
+            "name": "PB1000SP1"
+        }
+    assert login.await_count == 2
+    assert sent_headers(session) == [auth_headers("token-0"), auth_headers("token-1")]
+
+
+async def test_get_catalog_max_id_returns_highest_id():
+    api, session = make_api(catalog_response([1, 162, 50]))
+    with logins("token-0"):
+        await api.login()
+        assert await api.get_catalog_max_id() == 162
+    session.get.assert_awaited_once_with(
+        f"{API_URL}/grills", headers=auth_headers("token-0")
+    )
+
+
+async def test_get_catalog_max_id_relogins_on_401():
+    api, session = make_api(error_response(401), catalog_response([1, 10]))
+    with logins("token-0", "token-1") as login:
+        await api.login()
+        assert await api.get_catalog_max_id() == 10
+    assert login.await_count == 2
+    assert sent_headers(session) == [auth_headers("token-0"), auth_headers("token-1")]
+
+
+async def test_get_catalog_max_id_retries_500_then_succeeds():
+    api, session = make_api(error_response(500), catalog_response([5]))
+    with logins("token-0"):
+        await api.login()
+        assert await api.get_catalog_max_id() == 5
+    assert session.get.await_count == 2
+
+
+async def test_get_catalog_max_id_empty_catalog_raises():
+    api, _ = make_api(catalog_response([]))
+    with logins("token-0"):
+        await api.login()
+        with pytest.raises(Error, match="no grills"):
+            await api.get_catalog_max_id()
+
+
 async def test_server_error_recovers():
     api, session = make_api(error_response(500), grill_response())
     with logins("token-0") as login:
@@ -221,7 +289,7 @@ async def test_fetch_all_grills_scans_past_min_scan_id_and_trims_tail_misses():
         5: _grill_with_board("G5"),
         7: _grill_with_board("G7"),
     }
-    api.get_grill_details = AsyncMock(side_effect=lambda i: by_id.get(i, {}))
+    api.get_grill_details = AsyncMock(side_effect=lambda i, **_kwargs: by_id.get(i, {}))
 
     grills, skipped = await fetch_all_grills(
         api, start_id=1, min_scan_id=5, max_grill_id=20, max_consecutive_misses=3
@@ -239,7 +307,7 @@ async def test_fetch_all_grills_misses_before_min_scan_id_do_not_carry_over():
     api = MagicMock(spec=GrillApi)
     api.last_status = 404
     by_id = {6: _grill_with_board("G6")}
-    api.get_grill_details = AsyncMock(side_effect=lambda i: by_id.get(i, {}))
+    api.get_grill_details = AsyncMock(side_effect=lambda i, **_kwargs: by_id.get(i, {}))
 
     grills, skipped = await fetch_all_grills(
         api, start_id=1, min_scan_id=5, max_grill_id=12, max_consecutive_misses=2
@@ -260,7 +328,7 @@ async def test_fetch_all_grills_keeps_both_boards_and_handles_alternating_duplic
         2: {**_grill_with_board("PB1150DX", "PBL3"), "id": 2},
         3: {**_grill_with_board("PB1150DX", "PBL2"), "id": 3},
     }
-    api.get_grill_details = AsyncMock(side_effect=lambda i: by_id.get(i, {}))
+    api.get_grill_details = AsyncMock(side_effect=lambda i, **_kwargs: by_id.get(i, {}))
 
     grills, _ = await fetch_all_grills(
         api, start_id=1, min_scan_id=1, max_grill_id=5, max_consecutive_misses=1
@@ -271,18 +339,19 @@ async def test_fetch_all_grills_keeps_both_boards_and_handles_alternating_duplic
     assert grills["PB1150DX"]["id"] == 3
 
 
-async def test_fetch_all_grills_preserves_5xx_in_skipped_during_tail_404_window():
-    """An isolated 500 inside the trailing 404 window must remain in skipped."""
+async def test_fetch_all_grills_stops_on_500_tail_after_health_check_passes():
+    """Trailing 500s in the tail stop cleanly once the last found ID still returns 200."""
     api = MagicMock(spec=GrillApi)
+    calls: list[tuple[int, bool]] = []
     outcomes = {
         1: (200, _grill_with_board("G1")),
         2: (500, {}),
-        3: (404, {}),
-        4: (404, {}),
+        3: (500, {}),
     }
 
-    async def get_details(i: int) -> dict:
-        status, payload = outcomes.get(i, (404, {}))
+    async def get_details(i: int, *, retry_server_errors: bool = True) -> dict:
+        calls.append((i, retry_server_errors))
+        status, payload = outcomes.get(i, (500, {}))
         api.last_status = status
         return payload
 
@@ -294,11 +363,70 @@ async def test_fetch_all_grills_preserves_5xx_in_skipped_during_tail_404_window(
         min_scan_id=2,
         max_grill_id=10,
         max_consecutive_misses=2,
-        max_consecutive_server_errors=3,
+        max_consecutive_server_errors=2,
     )
 
     assert list(grills) == ["G1"]
-    assert skipped == [2]
+    assert skipped == []
+    # ID 1 fetched with retries, IDs 2 & 3 probed without 5xx retries, then ID 1 health-checked.
+    assert calls == [(1, True), (2, False), (3, False), (1, True)]
+
+
+async def test_fetch_all_grills_aborts_on_500_tail_when_health_check_fails():
+    """If the API goes down during tail probing, the health check catches it and raises."""
+    api = MagicMock(spec=GrillApi)
+    call_count = 0
+
+    async def get_details(i: int, *, retry_server_errors: bool = True) -> dict:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1 and i == 1:
+            api.last_status = 200
+            return _grill_with_board("G1")
+        api.last_status = 500
+        return {}
+
+    api.get_grill_details = AsyncMock(side_effect=get_details)
+
+    with pytest.raises(Error, match="API health check failed for grill_id 1"):
+        await fetch_all_grills(
+            api,
+            start_id=1,
+            min_scan_id=2,
+            max_grill_id=10,
+            max_consecutive_misses=2,
+        )
+
+
+async def test_fetch_all_grills_uses_catalog_max_id_as_scan_floor():
+    """catalog_max_id extends the mandatory scan range past min_scan_id."""
+    api = MagicMock(spec=GrillApi)
+    outcomes = {
+        1: (200, _grill_with_board("G1")),
+        2: (500, {}),
+        3: (500, {}),
+        4: (200, _grill_with_board("G4")),
+    }
+
+    async def get_details(i: int, *, retry_server_errors: bool = True) -> dict:
+        status, payload = outcomes.get(i, (500, {}))
+        api.last_status = status
+        return payload
+
+    api.get_grill_details = AsyncMock(side_effect=get_details)
+
+    grills, skipped = await fetch_all_grills(
+        api,
+        start_id=1,
+        min_scan_id=2,
+        catalog_max_id=4,
+        max_grill_id=10,
+        max_consecutive_misses=2,
+        max_consecutive_server_errors=5,
+    )
+
+    assert sorted(grills) == ["G1", "G4"]
+    assert skipped == [2, 3]
 
 
 async def test_fetch_all_grills_resets_server_error_counter_on_404():
@@ -313,7 +441,7 @@ async def test_fetch_all_grills_resets_server_error_counter_on_404():
         6: (404, {}),
     }
 
-    async def get_details(i: int) -> dict:
+    async def get_details(i: int, *, retry_server_errors: bool = True) -> dict:
         status, payload = outcomes.get(i, (404, {}))
         api.last_status = status
         return payload
@@ -363,7 +491,9 @@ async def test_fetch_all_grills_aborts_on_consecutive_server_errors():
 async def test_fetch_all_grills_warns_when_hitting_max_grill_id(caplog):
     api = MagicMock(spec=GrillApi)
     api.last_status = 200
-    api.get_grill_details = AsyncMock(side_effect=lambda i: _grill_with_board(f"G{i}"))
+    api.get_grill_details = AsyncMock(
+        side_effect=lambda i, **_kwargs: _grill_with_board(f"G{i}")
+    )
 
     with caplog.at_level("WARNING"):
         grills, skipped = await fetch_all_grills(
@@ -398,7 +528,7 @@ async def test_fetch_all_grills_keeps_skipped_sorted_across_404_and_500():
         6: (404, {}),
     }
 
-    async def get_details(i: int) -> dict:
+    async def get_details(i: int, *, retry_server_errors: bool = True) -> dict:
         status, payload = outcomes.get(i, (404, {}))
         api.last_status = status
         return payload
@@ -406,15 +536,15 @@ async def test_fetch_all_grills_keeps_skipped_sorted_across_404_and_500():
     api.get_grill_details = AsyncMock(side_effect=get_details)
 
     grills, skipped = await fetch_all_grills(
-        api, start_id=1, min_scan_id=2, max_grill_id=10, max_consecutive_misses=2
+        api, start_id=1, min_scan_id=2, max_grill_id=10, max_consecutive_misses=3
     )
 
     assert sorted(grills) == ["G1", "G4"]
     assert skipped == [2, 3]
 
 
-async def test_fetch_all_grills_empty_200_flushes_trailing_404_misses():
-    """An unexpected empty 200 payload flushes prior 404 misses into skipped."""
+async def test_fetch_all_grills_empty_200_flushes_trailing_misses():
+    """An unexpected empty 200 payload flushes prior trailing misses into skipped."""
     api = MagicMock(spec=GrillApi)
     outcomes = {
         1: (200, _grill_with_board("G1")),
@@ -424,7 +554,7 @@ async def test_fetch_all_grills_empty_200_flushes_trailing_404_misses():
         5: (404, {}),
     }
 
-    async def get_details(i: int) -> dict:
+    async def get_details(i: int, *, retry_server_errors: bool = True) -> dict:
         status, payload = outcomes.get(i, (404, {}))
         api.last_status = status
         return payload
