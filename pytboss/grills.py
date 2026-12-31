@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from enum import IntEnum, IntFlag
 from functools import cache
 from importlib import resources
-from typing import Any, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
 
 from dukpy.evaljs import JSInterpreter
 
@@ -743,6 +743,113 @@ class IOTSmartCookModeFlags(IntFlag):
     PROBE_4_SMART = 8
 
 
+class IOTTemperature(TypedDict, total=False):
+    """Temperature reading and optional setpoint in `IOTDeviceStatus`."""
+
+    temperature: int | float
+    """Current temperature in the grill's active unit."""
+
+    setPoint: int | float | None
+    """Target setpoint temperature, if active."""
+
+
+class IOTProbeStatus(TypedDict, total=False):
+    """Status of one meat probe in `IOTDeviceStatus`."""
+
+    probeType: str
+    """Probe connection type (for example `"wired"`)."""
+
+    probeIndex: int
+    """One-based probe index."""
+
+    temperature: int | float
+    """Current probe temperature in the grill's active unit."""
+
+    setPoint: int | float | None
+    """Target temperature for the probe, if active."""
+
+
+class IOTRecipeStatus(TypedDict, total=False):
+    """Active recipe progress in `IOTDeviceStatus`."""
+
+    recipeStep: int
+    """Current recipe step number."""
+
+    recipeTime: int
+    """Remaining time for the current recipe step, in seconds."""
+
+
+class IOTTimerStatus(TypedDict, total=False):
+    """Active timer entry in `IOTDeviceStatus`."""
+
+    timerId: int
+    """Timer identifier."""
+
+    time: int
+    """Configured timer duration."""
+
+    remaining: int
+    """Remaining timer duration."""
+
+    endTime: int
+    """Timer end timestamp, if set."""
+
+
+class IOTDeviceStatus(TypedDict, total=False):
+    """Parsed next-generation `IOTDeviceStatus` payload."""
+
+    mode: int
+    """Operating mode (`IOTDeviceMode`)."""
+
+    errorFlags: int
+    """Error bitmask (`IOTErrorFlags`)."""
+
+    statusFlags: int
+    """Component state bitmask (`IOTStatusFlags`)."""
+
+    notificationFlags: int
+    """Notification bitmask (`NotificationFlag`)."""
+
+    smartCookModeFlags: int
+    """Per-probe smart cook mode bitmask (`IOTSmartCookModeFlags`)."""
+
+    grillTemp: IOTTemperature
+    """Current grill chamber temperature and optional setpoint."""
+
+    timestamp: int
+    """Timestamp in milliseconds since the Unix epoch."""
+
+    temperatureUnit: Literal["F", "C"]
+    """Temperature unit reported by the board (`"F"` or `"C"`)."""
+
+    probes: list[IOTProbeStatus]
+    """Connected meat probes."""
+
+    smokerTemp: IOTTemperature
+    """Current smoker chamber temperature and optional setpoint."""
+
+    recipe: IOTRecipeStatus
+    """Active recipe step and remaining time."""
+
+    fanSpeed: int | float
+    """Current fan speed percentage."""
+
+    smokeLevel: int | float
+    """Current smoke level."""
+
+    griddleSetTemp: int
+    """Target griddle heat level (`GriddleSetTemp`)."""
+
+    pelletLevel: int | float
+    """Current pellet hopper level."""
+
+    timers: list[IOTTimerStatus]
+    """Active timers."""
+
+    temperatureAlerts: dict[str, int | float]
+    """Active temperature alert thresholds (`high-temperature`, `low-temperature`)."""
+
+
 class StateDict(TypedDict, total=False):
     """State of the grill."""
 
@@ -993,7 +1100,7 @@ class Command:
     def __call__(
         self,
         *args: Any,
-        status: dict[str, Any] | None = None,
+        status: dict[str, Any] | IOTDeviceStatus | None = None,
         commands: Mapping[str, "Command"] | None = None,
     ) -> str:
         """Returns a hexadecimal command string.
@@ -1299,8 +1406,10 @@ class ControlBoard:
         return bool(self.device_status_bytecode or self._device_status_js_func)
 
     def parse_device_status(
-        self, message: str, current_status: dict[str, Any] | None = None
-    ) -> dict[str, Any] | None:
+        self,
+        message: str,
+        current_status: dict[str, Any] | IOTDeviceStatus | None = None,
+    ) -> IOTDeviceStatus | None:
         """Parses a message using the board's next-gen DSVM bytecode or JS function.
 
         Matches the Pit Boss app's precedence: executes `device_status_bytecode`
@@ -1316,13 +1425,15 @@ class ControlBoard:
             `device_status_bytecode` nor `device_status_function`.
         """
         if self.device_status_bytecode:
-            return execute_device_status_bytecode(
+            result = execute_device_status_bytecode(
                 self.device_status_bytecode, message, current_status=current_status
             )
+            return cast(IOTDeviceStatus, result) if result is not None else None
         if not self._device_status_js_func:
             raise NotImplementedError
         js = _DEVICE_STATUS_JS_TMPL % self._device_status_js_func
-        return _run_js(js, message=message, current_status=current_status)
+        result = _run_js(js, message=message, current_status=current_status)
+        return cast(IOTDeviceStatus, result) if result is not None else None
 
     def parse_temperatures(self, message: str) -> StateDict | None:
         """Parses a temperatures message.

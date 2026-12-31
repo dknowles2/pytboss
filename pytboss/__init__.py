@@ -11,9 +11,14 @@ from .ble import BleConnection  # noqa: F401
 from .ftble import FlameTecBleConnection  # noqa: F401
 from .grills import (  # noqa: F401
     IOTDeviceMode,
+    IOTDeviceStatus,
     IOTErrorFlags,
+    IOTProbeStatus,
+    IOTRecipeStatus,
     IOTSmartCookModeFlags,
     IOTStatusFlags,
+    IOTTemperature,
+    IOTTimerStatus,
 )
 from .http import HttpConnection  # noqa: F401
 from .ota import OTA  # noqa: F401
