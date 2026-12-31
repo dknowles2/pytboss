@@ -61,8 +61,6 @@ def _get_grills() -> dict[str, Any]:
 
 UNSUPPORTED_MODELS = (
     "PBX - test 1",  # The data format is not standard.
-    "PBV30DS",  # The data format is not standard.
-    "PBV30DX",  # The data format is not standard.
 )
 
 # The Louisiana Grills boards (LBL, LFS) use parsing code that was copied from
