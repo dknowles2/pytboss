@@ -13,6 +13,12 @@ from typing import Any, TypedDict, cast
 
 from dukpy.evaljs import JSInterpreter
 
+from .dsvm import (
+    DSVMError,
+    execute_device_status_bytecode,
+    inspect_bytecode_emitted_fields,
+    inspect_bytecode_symbols,
+)
 from .exceptions import InvalidGrill
 
 _INTERPRETERS = threading.local()
@@ -854,8 +860,28 @@ def _convert_missed_fields(
     return state
 
 
-def iot_status_to_state_dict(iot_status: Mapping[str, Any]) -> StateDict:
-    """Projects a next-generation `IOTDeviceStatus` dict into a `StateDict`."""
+def _to_int_temp(value: Any) -> int | None:
+    """Converts an `int` or finite `float` temperature to an `int` via `floor`."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and math.isfinite(value):
+        return math.floor(value)
+    return None
+
+
+def iot_status_to_state_dict(
+    iot_status: Mapping[str, Any],
+    *,
+    allowed_fields: Container[str] | None = None,
+) -> StateDict:
+    """Projects a next-generation `IOTDeviceStatus` dict into a `StateDict`.
+
+    When `allowed_fields` is provided, keys not in `allowed_fields` are omitted
+    so boards that never set a particular bit (for example `noPellets` on
+    `PBF`) do not emit always-False fields.
+    """
     state = StateDict()
 
     mode = iot_status.get("mode")
@@ -868,21 +894,20 @@ def iot_status_to_state_dict(iot_status: Mapping[str, Any]) -> StateDict:
 
     grill_temp = iot_status.get("grillTemp")
     if isinstance(grill_temp, Mapping):
-        temp = grill_temp.get("temperature")
-        if isinstance(temp, int) and not isinstance(temp, bool):
+        if (temp := _to_int_temp(grill_temp.get("temperature"))) is not None:
             state["grillTemp"] = temp
-        set_point = grill_temp.get("setPoint")
-        if isinstance(set_point, int) and not isinstance(set_point, bool):
+        if (set_point := _to_int_temp(grill_temp.get("setPoint"))) is not None:
             state["grillSetTemp"] = set_point
 
     # PBK's vendor JS writes `status.smokeTemp` instead of `status.smokerTemp`.
     smoker_temp = iot_status.get("smokerTemp")
     if not isinstance(smoker_temp, Mapping):
         smoker_temp = iot_status.get("smokeTemp")
-    if isinstance(smoker_temp, Mapping):
-        temp = smoker_temp.get("temperature")
-        if isinstance(temp, int) and not isinstance(temp, bool):
-            state["smokerActTemp"] = temp
+    if (
+        isinstance(smoker_temp, Mapping)
+        and (temp := _to_int_temp(smoker_temp.get("temperature"))) is not None
+    ):
+        state["smokerActTemp"] = temp
 
     if "probes" in iot_status:
         state["p1Temp"] = None
@@ -897,13 +922,13 @@ def iot_status_to_state_dict(iot_status: Mapping[str, Any]) -> StateDict:
                 idx = probe.get("probeIndex")
                 if idx not in (1, 2, 3, 4) or isinstance(idx, bool):
                     continue
-                temp = probe.get("temperature")
-                if isinstance(temp, int) and not isinstance(temp, bool):
+                if (temp := _to_int_temp(probe.get("temperature"))) is not None:
                     state[f"p{idx}Temp"] = temp  # type: ignore[literal-required]
-                if idx in (1, 2):
-                    set_point = probe.get("setPoint")
-                    if isinstance(set_point, int) and not isinstance(set_point, bool):
-                        state[f"p{idx}Target"] = set_point  # type: ignore[literal-required]
+                if (
+                    idx in (1, 2)
+                    and (set_point := _to_int_temp(probe.get("setPoint"))) is not None
+                ):
+                    state[f"p{idx}Target"] = set_point  # type: ignore[literal-required]
 
     error_flags = iot_status.get("errorFlags")
     if isinstance(error_flags, int) and not isinstance(error_flags, bool):
@@ -922,6 +947,17 @@ def iot_status_to_state_dict(iot_status: Mapping[str, Any]) -> StateDict:
         state["lightState"] = bool(status_flags & IOTStatusFlags.LIGHT_STATE)
         state["primeState"] = bool(status_flags & IOTStatusFlags.PRIME_STATE)
 
+    recipe = iot_status.get("recipe")
+    if isinstance(recipe, Mapping):
+        step = recipe.get("recipeStep")
+        if isinstance(step, int) and not isinstance(step, bool):
+            state["recipeStep"] = step
+        remaining = recipe.get("recipeTime")
+        if isinstance(remaining, int) and not isinstance(remaining, bool):
+            state["recipeTime"] = remaining
+
+    if allowed_fields is not None:
+        return cast(StateDict, {k: v for k, v in state.items() if k in allowed_fields})
     return state
 
 
@@ -1104,22 +1140,33 @@ class ControlBoard:
         js = _CONTROLLER_JS_TMPL % js_func
         return _run_js(js, message=message)
 
+    def _bytecode_converts_to_celsius(self) -> bool:
+        if not self.device_status_bytecode:
+            return False
+        try:
+            imports, strings = inspect_bytecode_symbols(self.device_status_bytecode)
+        except DSVMError:
+            return False
+        return "status.setTemperatureUnit" in imports and "C" in strings
+
     @property
     def converts_temperatures_to_celsius(self) -> bool:
         """Returns True if the temperatures code changes Fahrenheit values itself.
 
         Most boards change the unit internally, and send values in the unit of
         the grill. Some boards always send Fahrenheit, and their JavaScript
-        changes the unit with an `ftoc()` function (or `convertFtoC()` on
-        next-generation boards). Callers must know which type of board it is,
-        to know the unit of a value or the unit to send.
+        changes the unit with an `ftoc()` function (or `convertFtoC()` / DSVM
+        bytecode on next-generation boards). Callers must know which type of
+        board it is, to know the unit of a value or the unit to send.
 
-        The code reads the JavaScript. It does not use a list of board names.
-        An update of the model data can add a board that changes the unit, and
-        only code that is not commented out has an effect. For example, PBL2 has
-        all of the PBL3 conversion code, but it is commented out. That is the
-        only difference between the two boards.
+        The code reads the JavaScript or bytecode. It does not use a list of
+        board names. An update of the model data can add a board that changes
+        the unit, and only code that is not commented out has an effect. For
+        example, PBL2 has all of the PBL3 conversion code, but it is commented
+        out. That is the only difference between the two boards.
         """
+        if self.device_status_bytecode:
+            return self._bytecode_converts_to_celsius()
         return "ftoc" in _live_code(
             self._temperatures_js_func
         ) or "convertFtoC" in _live_code(self._device_status_js_func)
@@ -1132,9 +1179,20 @@ class ControlBoard:
         PBL3 changes the unit in its temperatures reply, but not in its status
         reply.
         """
+        if self.device_status_bytecode:
+            return self._bytecode_converts_to_celsius()
         return "ftoc" in _live_code(
             self._status_js_func
         ) or "convertFtoC" in _live_code(self._device_status_js_func)
+
+    def _emits_from_bytecode(self, field: str) -> bool:
+        """Returns True if `device_status_bytecode` emits `field`."""
+        if not self.device_status_bytecode:
+            return False
+        try:
+            return field in inspect_bytecode_emitted_fields(self.device_status_bytecode)
+        except DSVMError:
+            return False
 
     def _emits_from_device_status(self, field: str) -> bool:
         """Returns True if `_device_status_js_func` can produce `field`."""
@@ -1215,6 +1273,8 @@ class ControlBoard:
             self.name, frozenset()
         ) and key.search(_live_code(self._temperatures_js_func)):
             return True
+        if self.device_status_bytecode:
+            return self._emits_from_bytecode(field)
         return self._emits_from_device_status(field)
 
     def parse_status(self, message: str) -> StateDict | None:
@@ -1235,26 +1295,30 @@ class ControlBoard:
 
     @property
     def has_device_status_parser(self) -> bool:
-        """Returns True if this board defines a `device_status_function`."""
-        return bool(self._device_status_js_func)
+        """Returns True if this board defines `device_status_bytecode` or `device_status_function`."""
+        return bool(self.device_status_bytecode or self._device_status_js_func)
 
     def parse_device_status(
         self, message: str, current_status: dict[str, Any] | None = None
     ) -> dict[str, Any] | None:
-        """Parses a message using the board's next-gen `device_status_function`.
+        """Parses a message using the board's next-gen DSVM bytecode or JS function.
 
-        Mirrors `GrillSetting.decodeIOTDeviceStatus` in the Pit Boss app: runs
-        `device_status_function(parser, status)` with a `GrillMessageParser`
-        and an `IOTDeviceStatus` initialized from `current_status`. Returns
-        the updated status dict when the function returns truthy, or `None`
-        when the function returns falsy.
+        Matches the Pit Boss app's precedence: executes `device_status_bytecode`
+        via the DSVM interpreter when present, otherwise runs
+        `device_status_function(parser, status)`. Returns the updated status
+        dict when the message is accepted, or `None` when rejected.
 
         :param message: Raw hex status/telemetry payload from the grill.
         :param current_status: Previous `IOTDeviceStatus` dict used to seed
             the initial status (not mutated in place), or `None` to start from
             a clean status.
-        :raise NotImplementedError: If this board has no `device_status_function`.
+        :raise NotImplementedError: If this board has neither
+            `device_status_bytecode` nor `device_status_function`.
         """
+        if self.device_status_bytecode:
+            return execute_device_status_bytecode(
+                self.device_status_bytecode, message, current_status=current_status
+            )
         if not self._device_status_js_func:
             raise NotImplementedError
         js = _DEVICE_STATUS_JS_TMPL % self._device_status_js_func
@@ -1455,8 +1519,10 @@ def get_grills(control_board: str | None = None) -> Iterable[Grill]:
         if grill.get("enabled") is False:
             continue
         board = grill["control_board"]
-        if not board.get("status_function") and not _non_empty_str(
-            board.get("device_status_function")
+        if (
+            not board.get("status_function")
+            and not _non_empty_str(board.get("device_status_function"))
+            and not _non_empty_str(board.get("device_status_bytecode"))
         ):
             continue
         if grill["name"] in UNSUPPORTED_MODELS:

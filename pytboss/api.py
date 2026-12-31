@@ -13,6 +13,7 @@ from typing import Any, cast
 
 from .codec import WIFI_KEY, encode, timed_key
 from .config import Config
+from .dsvm import inspect_bytecode_emitted_fields
 from .exceptions import RPCError, UnsupportedOperation
 from .fs import FileSystem
 from .grills import Command, Grill, StateDict, get_grill, iot_status_to_state_dict
@@ -311,7 +312,12 @@ class PitBoss:
         if not updated or current is None:
             return None
         self._device_status = current
-        state = iot_status_to_state_dict(current)
+        allowed = (
+            inspect_bytecode_emitted_fields(board.device_status_bytecode)
+            if board.device_status_bytecode
+            else None
+        )
+        state = iot_status_to_state_dict(current, allowed_fields=allowed)
         # Replace contents in place so subscribers keep the same `StateDict`
         # instance while cleared readings (such as 960 / unplugged probes) do
         # not leave stale keys behind.
