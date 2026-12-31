@@ -407,6 +407,12 @@ async def fetch_all_grills(
         consecutive_server_errors = 0
         last_found_id = i
 
+        if grill.get("enabled") is False:
+            _LOGGER.info(
+                "Skipping disabled grill %s (grill_id %d)", grill.get("name"), i
+            )
+            continue
+
         # Some models occur two times, with two control board generations.
         # If the key was only the name, the higher ID would replace the
         # data of the other board, with no error. Then grills with the
