@@ -452,16 +452,12 @@ def test_emits_device_status_per_board_matrix():
     assert pbf.emits_device_status(grills.IOTStatusFlags.AUTO_IGNITION_STATE) is True
     assert pbf.emits_device_status(grills.IOTStatusFlags.PELLET_SHUTDOWN_STATE) is True
     assert pbh.emits_device_status(grills.IOTStatusFlags.AUTO_IGNITION_STATE) is False
-    assert (
-        pbh.emits_device_status(grills.IOTStatusFlags.PELLET_SHUTDOWN_STATE) is False
-    )
+    assert pbh.emits_device_status(grills.IOTStatusFlags.PELLET_SHUTDOWN_STATE) is False
     assert pbk.emits_device_status(grills.IOTStatusFlags.AUTO_IGNITION_STATE) is True
     assert pbk.emits_device_status(grills.IOTStatusFlags.PELLET_SHUTDOWN_STATE) is True
 
     # Compound flags require all requested bits to be emitted.
-    both = (
-        grills.IOTStatusFlags.SMOKE_STATE | grills.IOTStatusFlags.AUTO_IGNITION_STATE
-    )
+    both = grills.IOTStatusFlags.SMOKE_STATE | grills.IOTStatusFlags.AUTO_IGNITION_STATE
     assert pbf.emits_device_status(both) is True
     assert pbe2.emits_device_status(both) is False
 

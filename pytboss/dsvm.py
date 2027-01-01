@@ -1127,17 +1127,13 @@ def inspect_bytecode_device_status(bytecode_b64: str) -> BytecodeDeviceStatusEmi
             fields.add(field_name)
         elif name == "status.setState":
             if _flag_call_enabled_valid(args) and (
-                bits := _resolve_flag_bits(
-                    args[0] if args else _UNKNOWN, _STATUS_FLAGS
-                )
+                bits := _resolve_flag_bits(args[0] if args else _UNKNOWN, _STATUS_FLAGS)
             ):
                 fields.add("statusFlags")
                 status_flags |= bits
         elif name == "status.setError":
             if _flag_call_enabled_valid(args) and (
-                bits := _resolve_flag_bits(
-                    args[0] if args else _UNKNOWN, _ERROR_FLAGS
-                )
+                bits := _resolve_flag_bits(args[0] if args else _UNKNOWN, _ERROR_FLAGS)
             ):
                 fields.add("errorFlags")
                 error_flags |= bits
