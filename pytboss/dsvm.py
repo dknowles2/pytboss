@@ -14,7 +14,7 @@ import math
 import re
 import struct
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import IntEnum
 from functools import lru_cache
@@ -980,20 +980,34 @@ _STATE_NAME_TO_STATE_FIELD: dict[str, str] = {
 }
 
 
-@lru_cache(maxsize=64)
-def inspect_bytecode_emitted_fields(bytecode_b64: str) -> frozenset[str]:
-    """Returns the `StateDict` field names that a DSVM bytecode program can emit."""
-    program = load_program_b64(bytecode_b64)
-    emitted: set[str] = set()
+@dataclass(frozen=True)
+class BytecodeDeviceStatusEmissions:
+    """`IOTDeviceStatus` fields and bitmask flags a DSVM bytecode program can emit."""
+
+    fields: frozenset[str]
+    status_flags: int
+    error_flags: int
+    notification_flags: int
+    smart_cook_flags: int
+
+
+_UNKNOWN = object()
+
+
+def _iter_bytecode_host_calls(
+    program: DSVMProgram,
+) -> Iterator[tuple[str, list[Any]]]:
+    """Yields `(host_name, resolved_args)` for each `CALL_HOST_*` in `program`.
+
+    Tracks constant literals pushed within each basic block to resolve static
+    probe indices and flag arguments. Non-constant arguments are `_UNKNOWN`.
+    """
     block_starts: set[int] = set(program.internal_function_offsets)
     for instr in program.instructions.values():
         if instr.branch_target is not None:
             block_starts.add(instr.branch_target)
 
-    # Track constant literals pushed within each basic block to resolve static
-    # probe indices and error/state flag arguments passed to `CALL_HOST_*`.
     abstract_stack: list[Any] = []
-    _UNKNOWN = object()
 
     for offset in sorted(program.instructions):
         if offset in block_starts:
@@ -1003,12 +1017,20 @@ def inspect_bytecode_emitted_fields(bytecode_b64: str) -> frozenset[str]:
 
         if op in (Opcode.PUSH_I8, Opcode.PUSH_I16, Opcode.PUSH_I32, Opcode.PUSH_I64):
             abstract_stack.append(int(instr.operand))
+        elif op == Opcode.PUSH_F64:
+            abstract_stack.append(float(instr.operand))
         elif op in (Opcode.PUSH_STRING_U8, Opcode.PUSH_STRING_U16):
             abstract_stack.append(program.strings[int(instr.operand)].value)
         elif op == Opcode.PUSH_INACTIVE:
             abstract_stack.append(_INACTIVE)
+        elif op == Opcode.PUSH_MISSING:
+            abstract_stack.append(_MISSING)
         elif op == Opcode.PUSH_NULL:
             abstract_stack.append(_NULL)
+        elif op == Opcode.PUSH_TRUE:
+            abstract_stack.append(True)
+        elif op == Opcode.PUSH_FALSE:
+            abstract_stack.append(False)
         elif op == Opcode.DUP:
             top = abstract_stack[-1] if abstract_stack else _UNKNOWN
             abstract_stack.append(top)
@@ -1034,49 +1056,7 @@ def inspect_bytecode_emitted_fields(bytecode_b64: str) -> frozenset[str]:
             else:
                 args = [_UNKNOWN] * argc
                 abstract_stack.clear()
-            name = program.imports[int(instr.operand)]
-            if name == "status.setMode":
-                emitted.add("moduleIsOn")
-            elif name == "status.setTemperatureUnit":
-                emitted.add("isFahrenheit")
-            elif name == "status.setGrillTemperature":
-                emitted.add("grillTemp")
-                if argc >= 2 and args[1] is not _INACTIVE:
-                    emitted.add("grillSetTemp")
-            elif name == "status.setSmokerTemperature":
-                emitted.add("smokerActTemp")
-            elif name == "status.setRecipe":
-                emitted.update(("recipeStep", "recipeTime"))
-            elif name == "status.setWiredProbe":
-                idx_arg = args[0] if args else _UNKNOWN
-                if isinstance(idx_arg, int) and idx_arg in (1, 2, 3, 4):
-                    emitted.add(f"p{idx_arg}Temp")
-                    if idx_arg in (1, 2) and argc >= 3 and args[2] is not _INACTIVE:
-                        emitted.add(f"p{idx_arg}Target")
-                else:
-                    emitted.update(
-                        ("p1Temp", "p2Temp", "p3Temp", "p4Temp", "p1Target", "p2Target")
-                    )
-            elif name == "status.setError":
-                flag_arg = args[0] if args else _UNKNOWN
-                if isinstance(flag_arg, int):
-                    if mapped := _ERROR_BIT_TO_STATE_FIELD.get(flag_arg):
-                        emitted.add(mapped)
-                elif isinstance(flag_arg, str):
-                    if mapped := _ERROR_NAME_TO_STATE_FIELD.get(flag_arg):
-                        emitted.add(mapped)
-                else:
-                    emitted.update(_ERROR_BIT_TO_STATE_FIELD.values())
-            elif name == "status.setState":
-                flag_arg = args[0] if args else _UNKNOWN
-                if isinstance(flag_arg, int):
-                    if mapped := _STATE_BIT_TO_STATE_FIELD.get(flag_arg):
-                        emitted.add(mapped)
-                elif isinstance(flag_arg, str):
-                    if mapped := _STATE_NAME_TO_STATE_FIELD.get(flag_arg):
-                        emitted.add(mapped)
-                else:
-                    emitted.update(_STATE_BIT_TO_STATE_FIELD.values())
+            yield program.imports[int(instr.operand)], args
         elif (
             op in (Opcode.CALL_U8, Opcode.CALL_U16)
             or instr.terminates
@@ -1089,6 +1069,157 @@ def inspect_bytecode_emitted_fields(bytecode_b64: str) -> frozenset[str]:
                     abstract_stack.pop()
             for _ in range(instr.pushes):
                 abstract_stack.append(_UNKNOWN)
+
+
+def _resolve_flag_bits(flag_arg: Any, table: Mapping[str, int]) -> int:
+    if flag_arg is _UNKNOWN:
+        mask = 0
+        for bit in table.values():
+            mask |= bit
+        return mask
+    if isinstance(flag_arg, bool):
+        return 0
+    if isinstance(flag_arg, int):
+        if 0 < flag_arg <= 0x80000000 and (flag_arg & (flag_arg - 1)) == 0:
+            return flag_arg
+        return 0
+    if isinstance(flag_arg, str):
+        return table.get(flag_arg, 0)
+    return 0
+
+
+def _flag_call_enabled_valid(args: list[Any]) -> bool:
+    if len(args) < 2:
+        return True
+    enabled = args[1]
+    return enabled is _UNKNOWN or isinstance(enabled, bool)
+
+
+_HOST_CALL_TO_DEVICE_STATUS_FIELD: dict[str, str] = {
+    "status.setMode": "mode",
+    "status.setGriddleSetTemp": "griddleSetTemp",
+    "status.setGrillTemperature": "grillTemp",
+    "status.setSmokerTemperature": "smokerTemp",
+    "status.setRecipe": "recipe",
+    "status.setTimestamp": "timestamp",
+    "status.setTemperatureUnit": "temperatureUnit",
+    "status.setFanSpeed": "fanSpeed",
+    "status.setSmokeLevel": "smokeLevel",
+    "status.setPelletLevel": "pelletLevel",
+    "status.setTimer": "timers",
+    "status.setWiredProbe": "probes",
+    "status.setTemperatureAlert": "temperatureAlerts",
+}
+
+
+@lru_cache(maxsize=64)
+def inspect_bytecode_device_status(bytecode_b64: str) -> BytecodeDeviceStatusEmissions:
+    """Returns the `IOTDeviceStatus` fields and bitmask flags a bytecode program emits."""
+    program = load_program_b64(bytecode_b64)
+    fields: set[str] = set()
+    status_flags = 0
+    error_flags = 0
+    notification_flags = 0
+    smart_cook_flags = 0
+
+    for name, args in _iter_bytecode_host_calls(program):
+        if field_name := _HOST_CALL_TO_DEVICE_STATUS_FIELD.get(name):
+            fields.add(field_name)
+        elif name == "status.setState":
+            if _flag_call_enabled_valid(args) and (
+                bits := _resolve_flag_bits(args[0] if args else _UNKNOWN, _STATUS_FLAGS)
+            ):
+                fields.add("statusFlags")
+                status_flags |= bits
+        elif name == "status.setError":
+            if _flag_call_enabled_valid(args) and (
+                bits := _resolve_flag_bits(args[0] if args else _UNKNOWN, _ERROR_FLAGS)
+            ):
+                fields.add("errorFlags")
+                error_flags |= bits
+        elif name == "status.setNotification":
+            if _flag_call_enabled_valid(args) and (
+                bits := _resolve_flag_bits(
+                    args[0] if args else _UNKNOWN, _NOTIFICATION_FLAGS
+                )
+            ):
+                fields.add("notificationFlags")
+                notification_flags |= bits
+        elif (
+            name == "status.setSmartCookModeFlag"
+            and _flag_call_enabled_valid(args)
+            and (
+                bits := _resolve_flag_bits(
+                    args[0] if args else _UNKNOWN, _SMART_COOK_FLAGS
+                )
+            )
+        ):
+            fields.add("smartCookModeFlags")
+            smart_cook_flags |= bits
+
+    return BytecodeDeviceStatusEmissions(
+        fields=frozenset(fields),
+        status_flags=status_flags,
+        error_flags=error_flags,
+        notification_flags=notification_flags,
+        smart_cook_flags=smart_cook_flags,
+    )
+
+
+@lru_cache(maxsize=64)
+def inspect_bytecode_emitted_fields(bytecode_b64: str) -> frozenset[str]:
+    """Returns the `StateDict` field names that a DSVM bytecode program can emit."""
+    program = load_program_b64(bytecode_b64)
+    emitted: set[str] = set()
+
+    for name, args in _iter_bytecode_host_calls(program):
+        argc = len(args)
+        if name == "status.setMode":
+            emitted.add("moduleIsOn")
+        elif name == "status.setTemperatureUnit":
+            emitted.add("isFahrenheit")
+        elif name == "status.setGrillTemperature":
+            emitted.add("grillTemp")
+            if argc >= 2 and args[1] is not _INACTIVE:
+                emitted.add("grillSetTemp")
+        elif name == "status.setSmokerTemperature":
+            emitted.add("smokerActTemp")
+        elif name == "status.setRecipe":
+            emitted.update(("recipeStep", "recipeTime"))
+        elif name == "status.setWiredProbe":
+            idx_arg = args[0] if args else _UNKNOWN
+            if (
+                isinstance(idx_arg, int)
+                and not isinstance(idx_arg, bool)
+                and idx_arg in (1, 2, 3, 4)
+            ):
+                emitted.add(f"p{idx_arg}Temp")
+                if idx_arg in (1, 2) and argc >= 3 and args[2] is not _INACTIVE:
+                    emitted.add(f"p{idx_arg}Target")
+            elif idx_arg is _UNKNOWN:
+                emitted.update(
+                    ("p1Temp", "p2Temp", "p3Temp", "p4Temp", "p1Target", "p2Target")
+                )
+        elif name == "status.setError":
+            flag_arg = args[0] if args else _UNKNOWN
+            if isinstance(flag_arg, int) and not isinstance(flag_arg, bool):
+                if mapped := _ERROR_BIT_TO_STATE_FIELD.get(flag_arg):
+                    emitted.add(mapped)
+            elif isinstance(flag_arg, str):
+                if mapped := _ERROR_NAME_TO_STATE_FIELD.get(flag_arg):
+                    emitted.add(mapped)
+            elif flag_arg is _UNKNOWN:
+                emitted.update(_ERROR_BIT_TO_STATE_FIELD.values())
+        elif name == "status.setState":
+            flag_arg = args[0] if args else _UNKNOWN
+            if isinstance(flag_arg, int) and not isinstance(flag_arg, bool):
+                if mapped := _STATE_BIT_TO_STATE_FIELD.get(flag_arg):
+                    emitted.add(mapped)
+            elif isinstance(flag_arg, str):
+                if mapped := _STATE_NAME_TO_STATE_FIELD.get(flag_arg):
+                    emitted.add(mapped)
+            elif flag_arg is _UNKNOWN:
+                emitted.update(_STATE_BIT_TO_STATE_FIELD.values())
 
     return frozenset(emitted)
 

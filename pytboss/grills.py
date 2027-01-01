@@ -16,6 +16,7 @@ from dukpy.evaljs import JSInterpreter
 from .dsvm import (
     DSVMError,
     execute_device_status_bytecode,
+    inspect_bytecode_device_status,
     inspect_bytecode_emitted_fields,
     inspect_bytecode_symbols,
 )
@@ -1383,6 +1384,125 @@ class ControlBoard:
         if self.device_status_bytecode:
             return self._emits_from_bytecode(field)
         return self._emits_from_device_status(field)
+
+    def _emits_device_status_from_js(
+        self,
+        item: str | IOTStatusFlags | IOTErrorFlags | IOTSmartCookModeFlags,
+    ) -> bool:
+        live = _live_code(self._device_status_js_func)
+        if not live:
+            return False
+        if isinstance(item, IOTStatusFlags):
+            if not item:
+                return False
+            js_names = {
+                IOTStatusFlags.FAN_STATE: "fanState",
+                IOTStatusFlags.HOT_STATE: "hotState",
+                IOTStatusFlags.MOTOR_STATE: "motorState",
+                IOTStatusFlags.LIGHT_STATE: "lightState",
+                IOTStatusFlags.PRIME_STATE: "primeState",
+                IOTStatusFlags.SMOKE_STATE: "smokeState",
+                IOTStatusFlags.AUTO_IGNITION_STATE: "autoIgnitionState",
+                IOTStatusFlags.PELLET_SHUTDOWN_STATE: "pelletShutdownState",
+            }
+            for flag, js_name in js_names.items():
+                if (item & flag) and not re.search(
+                    rf"\bsetState\(\s*status\.States\.{js_name}\b", live
+                ):
+                    return False
+            return (int(item) & ~sum(int(f) for f in js_names)) == 0
+        if isinstance(item, IOTErrorFlags):
+            if not item:
+                return False
+            js_patterns = {
+                IOTErrorFlags.FAN_ERR: r"fanErr",
+                IOTErrorFlags.HOT_ERR: r"hotErr",
+                IOTErrorFlags.MOTOR_ERR: r"(?:motorErr|motErr)",
+                IOTErrorFlags.NO_PELLETS: r"noPellets",
+                IOTErrorFlags.ER_H: r"erH",
+                IOTErrorFlags.ER_L: r"erL",
+                IOTErrorFlags.RTD_ERR: r"rtdErr",
+                IOTErrorFlags.PELLET_PROBE_ERR: r"pelletProbeErr",
+            }
+            for err_flag, err_pattern in js_patterns.items():
+                if (item & err_flag) and not re.search(
+                    rf"\bsetError\(\s*status\.Errors\.{err_pattern}\b", live
+                ):
+                    return False
+            return (int(item) & ~sum(int(f) for f in js_patterns)) == 0
+        if isinstance(item, IOTSmartCookModeFlags):
+            if not item:
+                return False
+            js_names_smart = {
+                IOTSmartCookModeFlags.PROBE_1_SMART: "probe1Smart",
+                IOTSmartCookModeFlags.PROBE_2_SMART: "probe2Smart",
+                IOTSmartCookModeFlags.PROBE_3_SMART: "probe3Smart",
+                IOTSmartCookModeFlags.PROBE_4_SMART: "probe4Smart",
+            }
+            for smart_flag, js_name in js_names_smart.items():
+                if (item & smart_flag) and not re.search(
+                    rf"\bsetSmartCookModeFlag\(\s*IOTSmartCookModeFlags\.{js_name}\b",
+                    live,
+                ):
+                    return False
+            return (int(item) & ~sum(int(f) for f in js_names_smart)) == 0
+        field_patterns = {
+            "mode": r"\bstatus\.mode\s*=(?!=)",
+            "temperatureUnit": r"\bstatus\.temperatureUnit\s*=(?!=)",
+            "grillTemp": r"\bstatus\.grillTemp(?:\.temperature\s*=(?!=)|\s*=(?!=)\s*\{)",
+            "smokerTemp": r"\bstatus\.smokerTemp\s*=(?!=)",
+            "probes": r"\bsetWiredProbe\(",
+            "statusFlags": r"\bsetState\(",
+            "errorFlags": r"\bsetError\(",
+            "notificationFlags": r"\bsetNotification\(",
+            "smartCookModeFlags": r"\bsetSmartCookModeFlag\(",
+            "recipe": r"\bstatus\.recipe\s*=(?!=)",
+            "fanSpeed": r"\bstatus\.fanSpeed\s*=(?!=)",
+            "smokeLevel": r"\bstatus\.smokeLevel\s*=(?!=)",
+            "griddleSetTemp": r"\bstatus\.griddleSetTemp\s*=(?!=)",
+            "pelletLevel": r"\bstatus\.pelletLevel\s*=(?!=)",
+            "timers": r"\bsetTimer\(",
+            "temperatureAlerts": r"\bsetTempAlert\(",
+            "timestamp": r"\bstatus\.timestamp\s*=(?!=)",
+        }
+        if field_pattern := field_patterns.get(item):
+            return bool(re.search(field_pattern, live))
+        return False
+
+    def emits_device_status(
+        self,
+        item: str | IOTStatusFlags | IOTErrorFlags | IOTSmartCookModeFlags,
+    ) -> bool:
+        """Returns True if this board's `IOTDeviceStatus` parser writes `item`.
+
+        Pass a top-level `IOTDeviceStatus` field name (for example `"mode"` or
+        `"fanSpeed"`) or a non-zero flag from `IOTStatusFlags`, `IOTErrorFlags`,
+        or `IOTSmartCookModeFlags`. Reports fields and flags explicitly written
+        by the parser, not default-initialized fields such as `"timestamp"`.
+        Always returns False for boards that use legacy status/temperature
+        parsers or have no `IOTDeviceStatus` parser.
+        """
+        if (
+            self._status_js_func is not None
+            or self._temperatures_js_func is not None
+            or not self.has_device_status_parser
+        ):
+            return False
+        if self.device_status_bytecode:
+            try:
+                emitted = inspect_bytecode_device_status(self.device_status_bytecode)
+            except DSVMError:
+                return False
+            if isinstance(item, IOTStatusFlags):
+                return bool(item) and (emitted.status_flags & int(item)) == int(item)
+            if isinstance(item, IOTErrorFlags):
+                return bool(item) and (emitted.error_flags & int(item)) == int(item)
+            if isinstance(item, IOTSmartCookModeFlags):
+                return bool(item) and (emitted.smart_cook_flags & int(item)) == int(
+                    item
+                )
+            return item in emitted.fields
+        return self._emits_device_status_from_js(item)
 
     def parse_status(self, message: str) -> StateDict | None:
         """Parses a status message.
